@@ -1,8 +1,8 @@
 /**
- * A campaign's Overview: what needs the reviewer (tools to connect, blocked tasks and held publications, then one deck
- * of directory-listing details and drafts to approve or reword) above a timeline of the agents' recent work, whose
- * sessions open as a trace. With nothing waiting, it shows the first run's steps while the campaign is new, and
- * otherwise what went out today and what comes next.
+ * A campaign's Overview: what needs the reviewer (tools to connect, then one deck of blocked tasks, held publications,
+ * directory-listing details and drafts to approve or reword) above a timeline of the agents' recent work, whose
+ * sessions open as a trace. Blocked tasks and stuck publications lead the deck on red tabs. With nothing waiting, it
+ * shows the first run's steps while the campaign is new, and otherwise what went out today and what comes next.
  */
 
 "use client";
@@ -10,7 +10,7 @@
 import { useActionState, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, ChevronDown, MessageSquare, Pencil, Send, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Pencil, Send, TriangleAlert } from "lucide-react";
 
 import type { answerBlockedTask } from "@/app/actions/tasks";
 import type { updateCampaignPublicationAction } from "@/app/actions/workspace";
@@ -22,10 +22,10 @@ import { NativePreview, PlatformMark } from "@/components/native-preview";
 import { PublicationEditor } from "@/components/publication-editor";
 import { useCampaignFeed } from "@/components/use-campaign-feed";
 import {
-  activityDays, comingUp, draftLabels, goesOutAt, justStarted, listingAsk, publicationIssues, waitingForYou, wentOutToday,
+  activityDays, comingUp, draftLabels, goesOutAt, justStarted, listingAsk, publicationIssues, waitedFor, waitingForYou, wentOutToday,
   type ActivityRow, type CampaignBlocker, type ListingAsk, type PublicationIssue, type ScheduledRun,
 } from "@/lib/campaign-overview";
-import { approvalPath, approvalsPath, campaignPath, campaignTasksPath } from "@/lib/console-links";
+import { approvalPath, approvalsPath, campaignPath, campaignTasksPath, taskPath } from "@/lib/console-links";
 import { taskTally } from "@/lib/campaign-task-groups";
 import { agentRole } from "@/lib/onboarding-progress";
 import { platformName } from "@/lib/publication-labels";
@@ -80,6 +80,8 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
 }) {
   const [trace, setTrace] = useState<ActivityRow>();
   const [expanded, setExpanded] = useState(false);
+  // What the reviewer's last answer to a blocked task did; it stays after the task leaves the deck.
+  const [unblocked, setUnblocked] = useState<{ role: string; text: string }>();
   const [about, setAbout] = useState<ChatAbout | undefined>(() => {
     const asked = chat && askDraft ? publications.find(({ id, status }) => id === askDraft && status === "pending_approval") : undefined;
     return asked && draftAbout(asked, 1);
@@ -117,8 +119,6 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
       {missing.length > 0 && <ToolsAlert href={connectHref ?? `/campaigns/${campaignId}/connect`} tools={missing}
         held={tools?.notice?.kind === "waiting" ? tools : undefined} />}
       <ToolSyncFailed />
-      {(blockers.items.length > 0 || blockers.error || issues.length > 0) &&
-        <Blocked campaignId={campaignId} blockers={blockers} issues={issues} agents={agents} tasks={tasks} />}
       <section className="cmp-waiting" aria-labelledby="cmp-waiting-h">
         <div className="cmp-section-head">
           {/* Decorative objects from public/; next/image would add nothing here. */}
@@ -127,11 +127,24 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
           <h2 id="cmp-waiting-h" className="cmp-h2">Waiting for you</h2>
         </div>
         {publicationsError && <p className="cmp-problem" role="alert">{publicationsError}</p>}
-        {waiting.length > 0 || ask
-          ? <WaitingDeck key={[...(ask?.listings.map(({ id, revision }) => `${id}:${revision}`) ?? []), ...waiting.map(({ id }) => id)].join()}
-            campaignId={campaignId} ask={ask} items={waiting} update={update} onAsk={askAbout} />
-          : !publicationsError && <NothingWaiting campaignId={campaignId} publications={publications} agents={agents}
+        {blockers.error && <p className="cmp-problem" role="alert">{blockers.error}</p>}
+        {unblocked && (
+          <section className="cmp-dcard cmp-dq" data-done="" role="status">
+            <span className="cmp-dq-face" aria-hidden="true"><CrewAvatar role={unblocked.role} size={44} /></span>
+            <div className="cmp-dq-copy"><strong>Unblocked</strong><span>{unblocked.text}</span></div>
+            <Cushion type="button" tone="white" size="control" onClick={() => setUnblocked(undefined)}>Dismiss</Cushion>
+          </section>
+        )}
+        {blockers.items.length > 0 || issues.length > 0 || waiting.length > 0 || ask
+          ? <WaitingDeck key={[...issues.map(({ id }) => id), ...(ask?.listings.map(({ id, revision }) => `${id}:${revision}`) ?? []),
+            ...waiting.map(({ id }) => id)].join()} campaignId={campaignId} blockers={blockers.items} issues={issues} ask={ask}
+            items={waiting} agents={agents} update={update} tasks={tasks} onAsk={askAbout} onUnblocked={setUnblocked} />
+          : !publicationsError && !unblocked && <NothingWaiting campaignId={campaignId} publications={publications} agents={agents}
             activity={activity} running={running} approves={approves} connected={connected} />}
+        {blockers.more > 0 && <p className="cmp-note">
+          {blockers.more} more blocked {blockers.more === 1 ? "task" : "tasks"} on the board.{" "}
+          <Link className="cmp-link" href={approvalsPath(campaignId)}>Open in Approvals</Link>
+        </p>}
       </section>
       {taskCounts?.state === "ready" && <TaskTally campaignId={campaignId} counts={taskCounts.counts} />}
       {!chat && <Activities campaignId={campaignId} agents={agents} state={activity} onOpen={setTrace} />}
@@ -149,126 +162,6 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
       </div>
       {!trace && !expanded && <Activities campaignId={campaignId} agents={agents} state={activity} onOpen={setTrace} />}
     </div>
-  );
-}
-
-/** What stopped and waits for the reviewer: blocked tasks, which they answer here, and held publications. */
-function Blocked({ campaignId, blockers, issues, agents, tasks }: {
-  campaignId: string;
-  blockers: { items: CampaignBlocker[]; more: number; error?: string };
-  issues: PublicationIssue[];
-  agents: Record<string, string>;
-  tasks: TaskActions;
-}) {
-  const count = blockers.items.length + blockers.more + issues.length;
-  const board = blockers.items[0]?.board;
-  return (
-    <section className="cmp-blocked" aria-labelledby="cmp-blocked-h">
-      <div className="cmp-section-head">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={objects.lifebuoy.src ?? undefined} alt="" aria-hidden="true" className="cmp-head-art" style={{ height: 34 }} />
-        <h2 id="cmp-blocked-h" className="cmp-h2">Blocked</h2>
-        {count > 0 && <span className="cmp-count">{count}</span>}
-        {board && <Link className="cmp-link" href={approvalsPath(campaignId)}>Open in Approvals</Link>}
-      </div>
-      {blockers.error && <p className="cmp-problem" role="alert">{blockers.error}</p>}
-      <ul className="cmp-blist">
-        {blockers.items.map((blocker) => {
-          const role = blocker.assignee ? agentRole(blocker.assignee) : "Team lead";
-          return <BlockedTask key={blocker.id} blocker={blocker} role={role}
-            who={(blocker.assignee && agents[blocker.assignee]) || role} tasks={tasks} />;
-        })}
-        {issues.map((issue) => <IssueRow key={issue.id} campaignId={campaignId} issue={issue} />)}
-      </ul>
-      {blockers.more > 0 && <p className="cmp-note">{blockers.more} more blocked {blockers.more === 1 ? "task" : "tasks"} on the board.</p>}
-    </section>
-  );
-}
-
-/** One blocked task: why it stopped, the answers its agent offered, and a reply that goes to the agent before the task carries on. */
-function BlockedTask({ blocker, who, role, tasks }: { blocker: CampaignBlocker; who: string; role: string; tasks: TaskActions }) {
-  const router = useRouter();
-  const prefix = useId();
-  const [replying, setReplying] = useState(false);
-  const [busy, setBusy] = useState<string>();
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState("");
-  const [done, setDone] = useState("");
-  const { board, id, title, reason, latest, block } = blocker;
-  const options = block?.options ?? [];
-
-  // The answer and the task continuing are one step on the agent's side, so a refused one leaves no stray reply.
-  async function answer(key: string, choice: { option: number } | { body: string }) {
-    setBusy(key);
-    setError("");
-    const result = block
-      ? await tasks.answer(board, id, block.event, choice).catch(() => ({ error: "Couldn’t reach OMA. Try again.", message: undefined }))
-      : { error: "Refresh the page, then answer this task.", message: undefined };
-    setBusy(undefined);
-    if (result.error) return setError(result.error);
-    setReplying(false);
-    setDone(result.message ?? "Sent. The task continues.");
-    router.refresh();
-  }
-
-  return (
-    <li className="cmp-block" data-done={done ? "" : undefined}>
-      <span className="cmp-block-face"><CrewAvatar role={role} size={40} title={who} /></span>
-      <div className="cmp-block-body">
-        <span className="cmp-block-who">{who}<span className="cmp-wchip" data-bad="">Blocked</span></span>
-        <strong className="cmp-block-title">{title}</strong>
-        {reason && <p className="cmp-block-why" data-open={open || undefined}>{reason}</p>}
-        {latest && <div className="cmp-block-latest"><p data-open={open || undefined}><strong>Latest</strong> {latest}</p></div>}
-        {(reason.length > 140 || (latest?.length ?? 0) > 120) && <button type="button" className="cmp-block-more" onClick={() => setOpen(!open)}>
-          {open ? "Show less" : "Show all"}</button>}
-        {!done && options.length > 0 && <div className="cmp-block-options" role="group" aria-label="Answers the task offers">
-          {options.map((option, index) => <Cushion key={option} type="button" tone="navy" size="control" disabled={Boolean(busy)}
-            onClick={() => void answer(`option-${index}`, { option: index })}>
-            {busy === `option-${index}` ? "Sending…" : option}
-          </Cushion>)}
-        </div>}
-        {replying && (
-          <form className="cmp-block-reply" onSubmit={(event) => {
-            event.preventDefault();
-            const reply = String(new FormData(event.currentTarget).get("reply") ?? "").trim();
-            if (!reply) return setError("Write a reply first.");
-            void answer("reply", { body: reply });
-          }}>
-            <label htmlFor={`${prefix}-reply`}>{options.length ? `Or tell ${who} what to do instead` : `Reply to ${who}`}</label>
-            <textarea id={`${prefix}-reply`} name="reply" className="ds-input" rows={3} maxLength={maxTaskComment} required
-              disabled={Boolean(busy)} autoFocus placeholder="Answer the question, or say what to do instead." />
-            <div className="cmp-block-reply-go">
-              <Cushion type="submit" tone="navy" size="control" disabled={Boolean(busy)}>{busy === "reply" ? "Sending…" : "Send and continue"}</Cushion>
-              <button type="button" className="ds-quiet" disabled={Boolean(busy)} onClick={() => { setReplying(false); setError(""); }}>Cancel</button>
-            </div>
-          </form>
-        )}
-        {error && <p className="cmp-problem" role="alert">{error}</p>}
-        {done && <p className="cmp-block-done" role="status"><Check size={15} strokeWidth={3} aria-hidden="true" />{done}</p>}
-      </div>
-      {!replying && !done && (
-        <div className="cmp-block-actions">
-          <Cushion type="button" tone={options.length ? "white" : "navy"} size="control" disabled={Boolean(busy)} onClick={() => setReplying(true)}>
-            <MessageSquare size={15} strokeWidth={2.4} aria-hidden="true" />Reply</Cushion>
-        </div>
-      )}
-    </li>
-  );
-}
-
-/** A publication held on the reviewer, opened on its own page where its step is done. */
-function IssueRow({ campaignId, issue }: { campaignId: string; issue: PublicationIssue }) {
-  return (
-    <li className="cmp-block" data-kind="publication">
-      <span className="cmp-block-face cmp-block-mark"><PlatformMark platform={issue.platform} size={20} /></span>
-      <div className="cmp-block-body">
-        <strong className="cmp-block-title">{issue.title}</strong>
-        {issue.detail && <p className="cmp-block-why">{issue.detail}</p>}
-      </div>
-      <div className="cmp-block-actions">
-        <Cushion asChild tone="navy" size="control"><Link href={approvalPath(campaignId, issue.id)}>{issue.action}</Link></Cushion>
-      </div>
-    </li>
   );
 }
 
@@ -297,8 +190,8 @@ function ToolsAlert({ href, tools, held }: { href: string; tools: { id: string; 
  * Brand details the directory listings asked for, as a card in the deck. Answers go to every listing that asked, and
  * each is queued again. Later moves on to the next card; the details stay asked until they're sent.
  */
-function ListingCard({ campaignId, ask, update, position, total, onLater }: {
-  campaignId: string; ask: ListingAsk; update: UpdatePublication; position: number; total: number; onLater?: () => void;
+function ListingCard({ campaignId, ask, update, pager, onLater }: {
+  campaignId: string; ask: ListingAsk; update: UpdatePublication; pager: ReactNode; onLater?: () => void;
 }) {
   const router = useRouter();
   const prefix = useId();
@@ -354,7 +247,7 @@ function ListingCard({ campaignId, ask, update, position, total, onLater }: {
         <PlatformMark platform={first.platform} size={18} />
         <strong id={`${prefix}-h`}>{single ? `List on ${platformName(first.platform)}` : `List on ${ask.listings.length} directories`}</strong>
         <span className="cmp-dq-count">{count} {count === 1 ? "detail" : "details"} needed</span>
-        <span className="cmp-dcard-pos">{position} of {total}</span>
+        {pager}
       </div>
       <div className="cmp-dq-head">
         <span className="cmp-dq-face" aria-hidden="true"><CrewAvatar role="publisher" size={40} /></span>
@@ -390,47 +283,214 @@ function ListingCard({ campaignId, ask, update, position, total, onLater }: {
 
 const directoryStates = { done: "Listed", you: "Needs you", queued: "Queued", failed: "Failed" } as const;
 
-/** The deck's cards: the listings' details first, since Publisher waits on them, then the drafts oldest first. */
-type DeckCard = { id: string; ask: ListingAsk; item?: undefined } | { id: string; item: CampaignPublication; ask?: undefined };
+/**
+ * The deck's cards, in the order they hold someone up: blocked tasks and stuck publications first, on red tabs; then
+ * the listings' details, since Publisher waits on them; then listings to check and the drafts, oldest first.
+ */
+type DeckCard =
+  | { id: string; kind: "task"; blocker: CampaignBlocker }
+  | { id: string; kind: "issue"; issue: PublicationIssue }
+  | { id: string; kind: "listing"; ask: ListingAsk }
+  | { id: string; kind: "draft"; item: CampaignPublication };
 const listingCard = "listing-details";
+/** With more cards than this, a tab that isn't red shows only its mark, so the row stays one line. */
+const namedTabs = 4;
+
+/** Who a blocked task waits with: the agent's name and role, the team lead when it has none. */
+function blockedBy({ assignee }: CampaignBlocker, agents: Record<string, string>) {
+  const role = assignee ? agentRole(assignee) : "Team lead";
+  return { role, who: (assignee && agents[assignee]) || role };
+}
 
 /** What waits for the reviewer as a deck: one tab per card, the chosen one open. */
-function WaitingDeck({ campaignId, ask, items, update, onAsk }: {
-  campaignId: string; ask?: ListingAsk; items: CampaignPublication[]; update: UpdatePublication; onAsk?: (item: CampaignPublication) => void;
+function WaitingDeck({ campaignId, blockers, issues, ask, items, agents, update, tasks, onAsk, onUnblocked }: {
+  campaignId: string; blockers: CampaignBlocker[]; issues: PublicationIssue[]; ask?: ListingAsk; items: CampaignPublication[];
+  agents: Record<string, string>; update: UpdatePublication; tasks: TaskActions; onAsk?: (item: CampaignPublication) => void;
+  onUnblocked: (note: { role: string; text: string }) => void;
 }) {
-  const cards: DeckCard[] = [...(ask ? [{ id: listingCard, ask }] : []), ...items.map((item) => ({ id: item.id, item }))];
-  const [selected, setSelected] = useState(cards[0].id);
+  // Answered tasks leave the deck at once; the page's refresh then drops them for good.
+  const [answered, setAnswered] = useState<string[]>([]);
+  const cards: DeckCard[] = [
+    ...blockers.map((blocker): DeckCard => ({ id: `task:${blocker.board}/${blocker.id}`, kind: "task", blocker })),
+    ...issues.filter(({ stuck }) => stuck).map((issue): DeckCard => ({ id: `issue:${issue.id}`, kind: "issue", issue })),
+    ...(ask ? [{ id: listingCard, kind: "listing" as const, ask }] : []),
+    ...issues.filter(({ stuck }) => !stuck).map((issue): DeckCard => ({ id: `issue:${issue.id}`, kind: "issue", issue })),
+    ...items.map((item): DeckCard => ({ id: item.id, kind: "draft", item })),
+  ].filter(({ id }) => !answered.includes(id));
+  const [selected, setSelected] = useState(cards[0]?.id);
+  if (!cards.length) return null;
   const index = Math.max(0, cards.findIndex(({ id }) => id === selected));
   const current = cards[index];
   const left = cards.length - index - 1;
   const next = () => setSelected(cards[index + 1]?.id ?? cards[0].id);
+  const pager = <DeckPager position={index + 1} total={cards.length} onMove={(step) => setSelected(cards[index + step]?.id ?? current.id)} />;
   return (
     <div className="cmp-deck">
       <div className="cmp-ftabs" role="tablist" aria-label="Waiting for you">
         {cards.map((card) => {
-          const platform = card.ask ? card.ask.listings[0].platform : card.item.platform;
-          const label = card.ask ? (card.ask.listings.length === 1 ? platformName(platform) : "Listings") : draftLabels(card.item).tab;
+          const { mark, label, blocked } = deckTab(card, agents);
+          const named = blocked || cards.length <= namedTabs;
           return (
             <button key={card.id} type="button" role="tab" aria-selected={card.id === current.id} className="cmp-ftab"
-              data-selected={card.id === current.id || undefined} onClick={() => setSelected(card.id)}>
-              <PlatformMark platform={platform} size={15} /><span>{label}</span>
+              data-selected={card.id === current.id || undefined} data-blocked={blocked || undefined} data-icon={named ? undefined : ""}
+              aria-label={named ? undefined : label} title={label} onClick={() => setSelected(card.id)}>
+              {mark}{named && <span>{label}</span>}
             </button>
           );
         })}
       </div>
       {left > 1 && <span aria-hidden="true" className="cmp-dlayer" data-depth="2" />}
       {left > 0 && <span aria-hidden="true" className="cmp-dlayer" data-depth="1" />}
-      {current.ask
-        ? <ListingCard key={current.id} campaignId={campaignId} ask={current.ask} update={update} position={index + 1} total={cards.length}
-          onLater={cards.length > 1 ? next : undefined} />
-        : <DraftCard key={current.id} campaignId={campaignId} item={current.item} position={index + 1} total={cards.length}
-          update={update} onAsk={onAsk} onDone={next} />}
+      {current.kind === "task"
+        ? <BlockerCard key={current.id} blocker={current.blocker} {...blockedBy(current.blocker, agents)} tasks={tasks} pager={pager}
+          onAnswered={(note) => {
+            setSelected(cards[index + 1]?.id ?? cards[0].id);
+            setAnswered((done) => [...done, current.id]);
+            onUnblocked(note);
+          }} />
+        : current.kind === "issue"
+          ? <IssueCard key={current.id} campaignId={campaignId} issue={current.issue} pager={pager} />
+          : current.kind === "listing"
+            ? <ListingCard key={current.id} campaignId={campaignId} ask={current.ask} update={update} pager={pager}
+              onLater={cards.length > 1 ? next : undefined} />
+            : <DraftCard key={current.id} campaignId={campaignId} item={current.item} pager={pager}
+              update={update} onAsk={onAsk} onDone={next} />}
     </div>
   );
 }
 
-function DraftCard({ campaignId, item, position, total, update, onDone, onAsk }: {
-  campaignId: string; item: CampaignPublication; position: number; total: number; update: UpdatePublication; onDone: () => void;
+/** A card's tab: its mark and a short name, and whether it holds something up. */
+function deckTab(card: DeckCard, agents: Record<string, string>): { mark: ReactNode; label: string; blocked: boolean } {
+  switch (card.kind) {
+    case "task": {
+      const { role, who } = blockedBy(card.blocker, agents);
+      return { mark: <CrewAvatar role={role} size={18} title={who} />, label: card.blocker.title, blocked: true };
+    }
+    case "issue":
+      return { mark: <PlatformMark platform={card.issue.platform} size={15} />, label: platformName(card.issue.platform), blocked: card.issue.stuck };
+    case "listing": {
+      const { platform } = card.ask.listings[0];
+      return { mark: <PlatformMark platform={platform} size={15} />, label: card.ask.listings.length === 1 ? platformName(platform) : "Listings", blocked: false };
+    }
+    case "draft":
+      return { mark: <PlatformMark platform={card.item.platform} size={15} />, label: draftLabels(card.item).tab, blocked: false };
+  }
+}
+
+/** "‹ 2 of 5 ›" in a card's head: which card this is, and a step to the one before or after. */
+function DeckPager({ position, total, onMove }: { position: number; total: number; onMove: (step: -1 | 1) => void }) {
+  return (
+    <span className="cmp-pager">
+      <button type="button" aria-label="Previous" disabled={position <= 1} onClick={() => onMove(-1)}>
+        <ChevronLeft size={14} strokeWidth={2.6} aria-hidden="true" /></button>
+      <span>{position} of {total}</span>
+      <button type="button" aria-label="Next" disabled={position >= total} onClick={() => onMove(1)}>
+        <ChevronRight size={14} strokeWidth={2.6} aria-hidden="true" /></button>
+    </span>
+  );
+}
+
+/**
+ * A task that stopped until the reviewer answers: the agent's question and why, the answers it offered as cards, and a
+ * line for anything else. An answer is recorded and the task continues in one step, so a refused one leaves no stray reply.
+ */
+function BlockerCard({ blocker, who, role, tasks, pager, onAnswered }: {
+  blocker: CampaignBlocker; who: string; role: string; tasks: TaskActions; pager: ReactNode;
+  onAnswered: (note: { role: string; text: string }) => void;
+}) {
+  const router = useRouter();
+  const prefix = useId();
+  const [busy, setBusy] = useState<string>();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const { board, id, title, assignee, reason, latest, block } = blocker;
+  const options = block?.options ?? [];
+  const since = block?.at ? waitedFor(block.at) : "";
+
+  async function answer(key: string, choice: { option: number } | { body: string }) {
+    setBusy(key);
+    setError("");
+    const result = block
+      ? await tasks.answer(board, id, block.event, choice).catch(() => ({ error: "Couldn’t reach OMA. Try again.", message: undefined }))
+      : { error: "Refresh the page, then answer this task.", message: undefined };
+    setBusy(undefined);
+    if (result.error) return setError(result.error);
+    onAnswered({ role, text: `${title}: ${result.message ?? "Sent. The task continues."}` });
+    router.refresh();
+  }
+
+  const tech = [`Task: ${id}`, `Board: ${board}`, ...(assignee ? [`Agent: ${assignee}`] : []),
+    ...(block?.at ? [`Blocked since: ${new Date(block.at * 1000).toISOString().replace("T", " ").slice(0, 16)} UTC`] : [])].join("\n");
+  return (
+    <article className="cmp-dcard" aria-labelledby={`${prefix}-h`}>
+      <div className="cmp-dcard-head">
+        <CrewAvatar role={role} size={22} title={who} />
+        <strong>{who}</strong>
+        <span>{since ? `stuck ${since}` : "blocked"}</span>
+        {pager}
+      </div>
+      <div className="cmp-bq">
+        <h3 id={`${prefix}-h`} className="cmp-bq-h">{title}</h3>
+        {reason && <p className="cmp-bq-p" data-open={open || undefined}>{reason}</p>}
+        {latest && <p className="cmp-bq-latest" data-open={open || undefined}><strong>Latest</strong> {latest}</p>}
+        {(reason.length > 220 || (latest?.length ?? 0) > 120) && <button type="button" className="cmp-bq-more" onClick={() => setOpen(!open)}>
+          {open ? "Show less" : "Show all"}</button>}
+        {options.length > 0 && <div className="cmp-bq-c" role="group" aria-label="Answers the task offers">
+          {options.map((option, index) => (
+            <button key={option} type="button" className="cmp-bq-o" disabled={Boolean(busy)} onClick={() => void answer(`option-${index}`, { option: index })}>
+              <span className="cmp-bq-i" aria-hidden="true">{String.fromCharCode(65 + index)}</span>
+              <strong>{option}</strong>
+              <em>{busy === `option-${index}` ? "Sending…" : "Choose →"}</em>
+            </button>
+          ))}
+        </div>}
+        <form className="cmp-bq-ask" onSubmit={(event) => {
+          event.preventDefault();
+          const reply = String(new FormData(event.currentTarget).get("reply") ?? "").trim();
+          if (!reply) return setError("Write a reply first.");
+          void answer("reply", { body: reply });
+        }}>
+          <input name="reply" maxLength={maxTaskComment} disabled={Boolean(busy)} autoComplete="off"
+            aria-label={options.length ? `Or tell ${who} something else` : `Reply to ${who}`}
+            placeholder={options.length ? `Or tell ${who} something else` : `Reply to ${who}: answer, or say what to do instead`} />
+          <button type="submit" className="cmp-bq-send" disabled={Boolean(busy)} aria-label={busy === "reply" ? "Sending…" : "Send and continue"}>
+            <Send size={16} strokeWidth={2.4} aria-hidden="true" /></button>
+        </form>
+        {error && <p className="cmp-problem" role="alert">{error}</p>}
+        <div className="cmp-bq-foot">
+          <details className="cmp-bq-tech"><summary>Technical details<ChevronDown size={14} strokeWidth={2.6} aria-hidden="true" /></summary><pre>{tech}</pre></details>
+          <Link className="cmp-link" href={taskPath(board, id)}>Open task</Link>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+/** A publication held on the reviewer, done on its own page: a password, a step in the publisher's browser, a failure. */
+function IssueCard({ campaignId, issue, pager }: { campaignId: string; issue: PublicationIssue; pager: ReactNode }) {
+  return (
+    <article className="cmp-dcard">
+      <div className="cmp-dcard-head">
+        <PlatformMark platform={issue.platform} size={18} />
+        <strong>{platformName(issue.platform)}</strong>
+        {issue.stuck && <span>needs you</span>}
+        {pager}
+      </div>
+      <div className="cmp-bq">
+        <h3 className="cmp-bq-h">{issue.title}</h3>
+        {issue.detail && <p className="cmp-bq-p">{issue.detail}</p>}
+        <div className="cmp-dcard-actions">
+          <span className="cmp-dcard-buttons">
+            <Cushion asChild tone="navy" className="cmp-act"><Link href={approvalPath(campaignId, issue.id)}>{issue.action}</Link></Cushion>
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function DraftCard({ campaignId, item, pager, update, onDone, onAsk }: {
+  campaignId: string; item: CampaignPublication; pager: ReactNode; update: UpdatePublication; onDone: () => void;
   /** Talk the draft over in the campaign's chat. */
   onAsk?: (item: CampaignPublication) => void;
 }) {
@@ -461,7 +521,7 @@ function DraftCard({ campaignId, item, position, total, update, onDone, onAsk }:
         <PlatformMark platform={item.platform} size={18} />
         <strong>{title}</strong>
         {when && <span>{when}</span>}
-        <span className="cmp-dcard-pos">{position} of {total}</span>
+        {pager}
       </div>
       {editing
         ? <PublicationEditor campaignId={campaignId} item={item} update={update} onSaved={saved} onCancel={() => setEditing(false)} />
@@ -515,11 +575,11 @@ function NothingWaiting({ campaignId, publications, agents, activity, running, a
       </div>
       {out.length > 0 && (
         <section className="cmp-glance" aria-label="Went out today">
-          <h3 className="cmp-glance-h">Went out today<span className="cmp-glance-n">{out.length}</span></h3>
+          <h3 className="cmp-glance-h"><Check size={13} strokeWidth={3} aria-hidden="true" />Went out today<span className="cmp-glance-n">{out.length}</span></h3>
           <ul className="cmp-glance-list">
             {out.map(({ id, platform, title, time, url }) => (
               <li key={id}>
-                <span className="cmp-glance-mark"><PlatformMark platform={platform} size={16} /></span>
+                <span className="cmp-glance-mark"><PlatformMark platform={platform} size={14} /></span>
                 <span className="cmp-glance-what">{title}</span>
                 <span className="cmp-glance-when">{time}</span>
                 {url ? <a className="cmp-link" href={url} target="_blank" rel="noreferrer">View</a>
@@ -537,11 +597,11 @@ function NothingWaiting({ campaignId, publications, agents, activity, running, a
 function ComingUp({ items }: { items: ReturnType<typeof comingUp> }) {
   return (
     <section className="cmp-glance" aria-label="Coming up">
-      <h3 className="cmp-glance-h">Coming up</h3>
+      <h3 className="cmp-glance-h"><Clock size={14} strokeWidth={2.4} aria-hidden="true" />Coming up</h3>
       <ul className="cmp-glance-list">
         {items.map(({ key, what, when, platform, role, who }) => (
           <li key={key}>
-            <span className="cmp-glance-mark">{platform ? <PlatformMark platform={platform} size={16} /> : <CrewAvatar role={role ?? ""} size={22} title={who} />}</span>
+            <span className="cmp-glance-mark">{platform ? <PlatformMark platform={platform} size={14} /> : <CrewAvatar role={role ?? ""} size={24} title={who} />}</span>
             <span className="cmp-glance-what">{who ? <><strong>{who}</strong> · {what}</> : what}</span>
             <span className="cmp-glance-when">{when}</span>
           </li>
@@ -562,7 +622,7 @@ export function FirstRun({ campaignId, activity, agents, runs, approves, connect
   const steps: { key: string; state: "done" | "now" | "next"; text: ReactNode; when?: string }[] = [
     { key: "start", state: "done", text: "Campaign started" },
     ...(connected.length ? [{ key: "tools", state: "done" as const, text: `${listed(connected)} connected` }] : []),
-    working ? { key: "work", state: "now", text: <><strong>{working.who}</strong> · {working.what}</>, when: "Now" }
+    working ? { key: "work", state: "now", text: <><strong>{working.who}</strong> · {working.what}</>, when: "now" }
       : rows[0] ? { key: "work", state: "done", text: <><strong>{rows[0].who}</strong> · {rows[0].what}</>, when: rows[0].time }
         : { key: "work", state: "next", text: "The agents start their first run" },
     approves
@@ -575,7 +635,7 @@ export function FirstRun({ campaignId, activity, agents, runs, approves, connect
     <div className="cmp-caught cmp-first ds-pop">
       <div className="cmp-caught-head">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="ds-bob" src={objects.bottle.src ?? undefined} alt="" aria-hidden="true" />
+        <img className="ds-bob" src={objects.search.src ?? undefined} alt="" aria-hidden="true" />
         <div><strong>Your campaign just started</strong>
           <span>Nothing to approve yet. {approves ? "The first drafts show up here as soon as the agents write them." : "The agents post as they go."}</span></div>
       </div>
@@ -584,16 +644,16 @@ export function FirstRun({ campaignId, activity, agents, runs, approves, connect
         <ol className="cmp-steps">
           {steps.map(({ key, state, text, when }) => (
             <li key={key} data-state={state}>
-              <i aria-hidden="true">{state === "done" && <Check size={12} strokeWidth={3.4} />}</i>
+              <i aria-hidden="true">{state === "done" && <Check size={13} strokeWidth={3.2} />}</i>
               <span className="cmp-glance-what">{text}</span>
-              {when && <span className="cmp-glance-when" data-now={state === "now" || undefined}>{when}</span>}
+              {when && <span className="cmp-glance-when">{when}</span>}
             </li>
           ))}
         </ol>
       </section>
       <div className="cmp-first-go">
-        <Cushion asChild tone="white" size="control"><Link href={campaignPath(campaignId, "overview")}>Review the plan</Link></Cushion>
-        <Cushion asChild tone="white" size="control"><Link href={campaignPath(campaignId, "tools")}>Check setup</Link></Cushion>
+        <Cushion asChild tone="white" size="xs"><Link href={campaignPath(campaignId, "overview")}>Review the plan</Link></Cushion>
+        <Cushion asChild tone="white" size="xs"><Link href={campaignPath(campaignId, "tools")}>Check setup</Link></Cushion>
         <span>You can close this page. {approves ? "Drafts wait here until you approve them." : "The agents keep working without it."}</span>
       </div>
     </div>

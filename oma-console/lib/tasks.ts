@@ -16,7 +16,11 @@ export const workspaceTasks = z.object({ boards: z.array(board) });
 export const taskDetail = z.object({
   task, body: z.string(), userSummary: z.string().nullish(), blockReason: z.string(),
   /** The open blocker an answer must still match, and the answers its agent offered. */
-  block: z.object({ event: z.number().int(), options: z.array(z.string().max(80)).max(5) }).nullish(),
+  block: z.object({
+    event: z.number().int(), options: z.array(z.string().max(80)).max(5),
+    /** When the task started waiting, in seconds; older agents leave it out. */
+    at: timestamp.optional(),
+  }).nullish(),
   commentsOmitted: z.number().int().nonnegative().default(0),
   comments: z.array(z.object({ id: z.number().int(), author: z.string(), body: z.string(), userSummary: z.string().nullish(), at: timestamp })),
 });
