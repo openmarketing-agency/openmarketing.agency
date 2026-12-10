@@ -25,6 +25,7 @@
     "bcryptjs": "3.0.3",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
+    "js-yaml": "4.3.2",
     "jsonwebtoken": "9.0.3",
     "lucide-react": "^1.74.0",
     "mdast-util-from-markdown": "2.1.0",
@@ -43,6 +44,7 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/js-yaml": "4.0.9",
     "@types/jsonwebtoken": "9.0.10",
     "@types/mdast": "4.0.4",
     "@types/node": "^24",

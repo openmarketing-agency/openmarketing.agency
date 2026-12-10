@@ -1,0 +1,75 @@
+# A Technical SEO campaign's plan, as a flow: three phases, nine cards, then the goal.
+# The numbers in `from` point at the campaign's `plans` items each card summarises.
+scope: Technical SEO for www.example.com. You merge and deploy every change.
+phases:
+  - name: Baseline
+    when: Weeks 0–2
+    steps:
+      - title: Search Console
+        text: Confirms the site's property and reads what Google indexes.
+        agent: orchestrator
+        tool: google-search-console
+        handoff: Index data
+        from: [4]
+      - title: Speed and crawl
+        text: Mobile speed, sitemap, redirects and canonicals on 12 pages.
+        agent: technical-auditor
+        tool: dataforseo
+        handoff: Findings
+        from: [2, 3]
+      - title: Fix list
+        text: Ranks the fixes, each with a test that shows it worked.
+        agent: technical-auditor
+        glyph: priorities
+        milestone: First deliverable
+        handoff: Approved fix
+        from: [5, 6]
+  - name: Fix
+    when: Weeks 2–6
+    steps:
+      - title: Write fixes
+        text: Writes each fix against the site's real code.
+        agent: technical-auditor
+        glyph: fix
+        chips: [Markup, Sitemap, Analytics, Routes]
+        handoff: Patch
+        from: [7, 8, 9, 10]
+      - title: GitHub
+        text: Opens a pull request once you approve the fix.
+        agent: publisher
+        tool: github
+        handoff: Pull request
+        from: [11]
+      - title: Merge and deploy
+        text: You review, merge and deploy. The team never does.
+        agent: you
+        glyph: deploy
+        handoff: Release
+        from: [1, 11]
+  - name: Keep healthy
+    when: Week 6 on
+    steps:
+      - title: Verify live
+        text: Re-runs each fix's test on the live page.
+        agent: publisher
+        glyph: re-check
+        handoff: Before and after
+        from: [11]
+      - title: Weekly check
+        text: Same pages, same settings, so new problems show up.
+        agent: technical-auditor
+        tool: dataforseo
+        repeat: Every week
+        handoff: Regressions
+        from: [12]
+      - title: Review
+        text: Re-ranks what's left and queues the next step.
+        agent: orchestrator
+        glyph: report
+        repeat: Every week
+        from: [14]
+goal:
+  text: Searchers reach fast, correctly indexed pages that lead to the free check and the pilot sign-up.
+  measures: [Pages indexed, Mobile speed, Brand search]
+notes:
+  - Hands thin pages and new routes to the Search Content campaign.
