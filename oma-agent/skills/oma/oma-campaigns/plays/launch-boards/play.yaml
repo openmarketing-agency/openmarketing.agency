@@ -24,6 +24,7 @@ requires:
   - {channel: launch_directories, mode: write, fallback: none, note: "TinyLaunch, Toolfound and SaaS Page through their APIs; browser boards per the launch guide."}
   - {channel: inbox, mode: read, fallback: none, note: "The connected Gmail inbox for sign-in codes and ownership email."}
   - {channel: github, mode: write, fallback: none, optional: true, note: "A badge or domain-proof file, as a pull request saved for approval."}
+  - {channel: youtube, mode: write, fallback: none, optional: true, note: "Hosts the Product Hunt launch film; Product Hunt takes the video as a YouTube link."}
   - {channel: analytics, mode: read, fallback: research_only, optional: true}
 
 roster:
@@ -41,17 +42,17 @@ roster:
     untrusted_input: true
     skills: [launch, copywriting, writing-style-and-tone, humanizer]
   - role: designer
-    does: Prepares the logo, thumbnail and gallery images each board needs, at the sizes it asks for, from the brand assets and the live product.
-    per_run: The image set for one board, published as a campaign preview with each file's size noted for the writer.
-    toolsets: [file, web, skills, memory, kanban]
+    does: Prepares the logo, thumbnail and gallery images each board needs, at the sizes it asks for, from the brand assets and the live product, and directs the Product Hunt launch film.
+    per_run: The image set for one board, published as a campaign preview with each file's size noted for the writer, or the rendered launch film.
+    toolsets: [file, terminal, web, skills, memory, kanban]
     untrusted_input: false
-    skills: [design-and-templates, platform-specs-and-validation]
+    skills: [design-and-templates, platform-specs-and-validation, cinetic]
   - role: publisher
     does: Delivers each approved launch from its card, signs in with the listing inbox, books the free launch day, and records the launch page.
     per_run: Every assigned launch submitted with its launch day and page recorded, or finished with the board's refusal and next step.
     toolsets: [file, web, skills, memory, kanban, integrations]
     reads: [inbox]
-    writes: [product_hunt, launch_directories, github]
+    writes: [product_hunt, launch_directories, github, youtube]
     untrusted_input: true
     skills: []
 
@@ -59,6 +60,7 @@ deliverables:
   - {id: launch-plan, what: "Boards that fit, in order, with target launch days", cadence: once, owner: orchestrator, approval: none}
   - {id: launch-draft, what: "One product-launch draft per board", cadence: per_event, owner: launch-writer, approval: per_item}
   - {id: launch-images, what: "Logo, thumbnail and gallery images per board", cadence: per_event, owner: designer, approval: none}
+  - {id: launch-film, what: "20-60 second Product Hunt launch film of the real product, rendered with cinetic, uploaded to the brand's YouTube through OMA and set as the launch's video_url", cadence: once, owner: designer, approval: per_item}
   - {id: launch-report, what: "Each live launch's page, visits, signups and backlinks", cadence: weekly, owner: orchestrator, approval: none}
 
 jobs:

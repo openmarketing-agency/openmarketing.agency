@@ -5,7 +5,7 @@ The product goes live on each launch board that fits it, on a free launch day, w
 
 ## Rhythm
 1. Orchestrator: checks each board in the launch catalog (`hermes --run-module hermes_cli.oma_campaigns launches`) against the product and picks the ones that fit ([product launches](../../references/product-launches.md), Plan the launches).
-2. Designer: makes the board's images and publishes them as a campaign preview. Launch-writer: saves one `product-launch` draft per board with every field the board asks for.
+2. Designer: makes the board's images and publishes them as a campaign preview, and for Product Hunt renders the launch film ([Product Hunt launch film](../../references/product-launches.md#product-hunt-launch-film)). Launch-writer: saves one `product-launch` draft per board with every field the board asks for, with the film's YouTube link as Product Hunt's `video_url`.
 3. A person approves each launch in Approvals, in every campaign mode. That approval is the confirmation the board asks for.
 4. Publisher: API boards run `launch-submit`; OMA books the free day and follows the launch. Browser boards (LaunchOnIt, DevHunt, Peerlist) need the publisher's `browser` toolset, added when the plan includes them.
 5. Daily review: check `launch-list`, draft the next board once the previous launch is booked. Weekly: report each launch page's results.
@@ -14,6 +14,7 @@ The product goes live on each launch board that fits it, on a free launch day, w
 - Copy comes from verified brand facts and the saved voice: what the product does, for whom, and what is new. Nothing on the roadmap is presented as shipped.
 - Each board gets its own fields and limits (tagline length, topics, categories); don't paste one blurb everywhere.
 - Images come from the brand assets or the live product, at the sizes each board asks for.
+- Product Hunt launches carry a short launch film of the real product. Product Hunt takes it as a YouTube link, so the film is uploaded to the brand's YouTube through OMA first. Without a connected YouTube channel, launch without the film and say so once in the review; never hold the launch for it.
 
 ## Definition of done
 - One launch per board that fits, booked on a free day, with its launch page recorded.

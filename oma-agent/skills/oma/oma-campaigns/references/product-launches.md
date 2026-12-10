@@ -57,6 +57,16 @@ From a campaign profile, pass the JSON on standard input to `hermes --run-module
 
 OMA validates the fields when the draft is saved. A person approves it in **Approvals**; that approval is the confirmation the board asks for, so the publisher never asks again.
 
+### Product Hunt launch film
+
+Product Hunt shows a video first in the gallery, and it takes the video only as a link (`video_url`, a YouTube link). Give every Product Hunt launch one:
+
+1. The designer (or whichever role has `cinetic` and `terminal`) renders a 20–60 second film of the real product with the `cinetic` skill: the problem, the product doing the job on screen, and the call to action from the approved copy, 1920×1080 MP4, with its `CREDITS.md`. Use real screens of the live product or brand assets only; nothing on the roadmap is shown as shipped.
+2. The launch-writer saves it as a YouTube `post` publication through OMA (the MP4 as `video` media, a title and description from the approved launch copy, AI-made content disclosed as [YouTube's rules](../channels/youtube.md) say). It goes out through Approvals like any upload.
+3. Once it is published, the launch-writer saves a new revision of the Product Hunt draft with the video's link as `video_url`, before the launch is submitted. A launch already submitted gets the film through `update_launch` when Product Hunt still allows edits.
+
+When the campaign has no connected YouTube channel, launch without the film: note it once in the review and never hold the launch for it.
+
 ## Delivery
 
 The approved launch queues a publisher task.

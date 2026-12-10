@@ -181,6 +181,7 @@ plays:
     optional_channels:
       - product_hunt
       - github
+      - youtube
       - analytics
     human_posted: []
     api_posts_only: []
