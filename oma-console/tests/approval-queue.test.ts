@@ -93,6 +93,9 @@ test("puts blockers up front in red, oldest first, and answers a task with the a
   assert.match(html, /<h2 class="q-h">Pick a logo for t1<\/h2><p class="q-p">Which logo should the launch post use\?<\/p>/);
   assert.match(html, /role="group" aria-label="Answers the agent offered">[^]*?<strong>Use the blue logo<\/strong><em>Choose this →<\/em>[^]*?<strong>Use the green logo<\/strong>/);
   assert.match(html, /placeholder="Or tell Writer something else"/, "or the person's own instructions");
+  assert.match(html, /<div class="ap-dh"><svg[^]*?<\/svg><strong>Blocked<\/strong><span class="cp">Product Launch<\/span>/,
+    "a task's head says its state and campaign, not its agent");
+  assert.match(html, /<div class="ap-by">[^]*?<b>Writer<\/b>/, "the agent is named once, on the line below");
   assert.doesNotMatch(html, />(Continue|Unblock)</, "a task carries on only with an answer");
   assert.match(html, /href="\/tasks\?task=campaign-launch%2Ft1#task-detail"[^>]*>Open the task/);
 
@@ -108,8 +111,10 @@ test("puts blockers up front in red, oldest first, and answers a task with the a
   const paused = render(createElement(ApprovalQueue, { groups: [], blocked: { more: 0, items: [{ ...blockedTask("t9", "2035-01-01T06:00:00+00:00", []),
     board: "maintenance", boardName: "Maintenance", title: "OMA incident: tunnel", assignee: "maintenance", campaign: undefined, stopped: true,
     summary: "Its run was stopped before it finished, for example by a restart, so OMA paused the task.", reason: output }] } }));
-  assert.match(paused, /<span class="qtag">Paused<\/span>/);
-  assert.match(paused, /<span class="k">Paused by OMA<\/span>/);
+  assert.match(paused, /<span class="r3"><span class="qtag">Paused<\/span><\/span>/, "a board named as its agent isn't named twice");
+  assert.match(paused, /<div class="ap-dh"><svg[^]*?<\/svg><strong>Paused by OMA<\/strong><span class="pg">/);
+  assert.match(paused, /<div class="ap-by">[^]*?<b>Maintenance<\/b>/);
+  assert.equal(paused.match(/>Maintenance</g)?.length, 2, "the agent's name shows once in the list and once on the card");
   assert.match(paused, /<h2 class="q-h">OMA incident: tunnel<\/h2><p class="q-p">Its run was stopped before it finished, for example by a restart, so OMA paused the task\.<\/p>/);
   assert.match(paused, /<svg[^]*?<\/svg>Try again<\/button><button type="button" class="cb wh q-cush">Close task<\/button>/);
   assert.match(paused, /placeholder="Or tell Maintenance what to do differently"/);

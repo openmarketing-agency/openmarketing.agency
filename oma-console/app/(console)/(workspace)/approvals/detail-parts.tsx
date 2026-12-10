@@ -11,13 +11,13 @@ export type Pager = { index: number; total: number; move: (step: number) => void
 
 /** The open item's first line: where it goes, what it is, its campaign, and "2 of 5" with arrows. */
 export function DetailHead({ mark, place, kind, campaign, pager, children }: {
-  mark: ReactNode; place: string; kind: string; campaign?: string; pager: Pager; children?: ReactNode;
+  mark: ReactNode; place: string; kind?: string; campaign?: string; pager: Pager; children?: ReactNode;
 }) {
   return (
     <div className="ap-dh">
       {mark}
       <strong>{place}</strong>
-      <span className="k">{kind}</span>
+      {kind && <span className="k">{kind}</span>}
       {campaign && <span className="cp">{campaign}</span>}
       {children}
       {pager.total > 0 && <span className="pg">

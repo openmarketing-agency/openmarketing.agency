@@ -49,6 +49,13 @@ function rowPlace(row: Row) {
 
 const rowCampaign = (row: Row) => row.type === "task" ? row.task.campaign?.name ?? row.task.boardName : row.entry.campaignName;
 
+/** Where a row belongs, as the person reads it: a task's board says nothing new when it has its agent's name, as "Maintenance" does. */
+function rowWhere(row: Row) {
+  if (row.type !== "task") return row.entry.campaignName;
+  const where = rowCampaign(row);
+  return where.toLowerCase() === rowPlace(row).toLowerCase() ? "" : where;
+}
+
 /** The tag beside a row's campaign, when there is something to flag. */
 function rowTag(row: Row, asked: Record<string, number>) {
   if (row.type === "task") return row.task.stopped ? "Paused" : "";
@@ -179,11 +186,11 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
     const times = now === null ? { short: "", long: "" } : rowTimes(row, now);
     if (row.type === "task") {
       const { task } = row;
-      const name = rowPlace(row);
+      // A task has no page or platform to name, so the head says what state it is in, and the line below names its agent.
       return <TaskBlocker key={row.key} task={task} onDone={done} head={<>
-        <DetailHead mark={<RowMark row={row} size={24} />} place={name} kind={task.stopped ? "Paused by OMA" : "Blocked"}
-          campaign={several ? rowCampaign(row) : undefined} pager={pager} />
-        <ByLine role={task.assignee ? agentRole(task.assignee) : "lead"} name={name} when={times.long} />
+        <DetailHead mark={<RowMark row={row} size={24} />} place={task.stopped ? "Paused by OMA" : "Blocked"}
+          campaign={rowWhere(row) || undefined} pager={pager} />
+        <ByLine role={task.assignee ? agentRole(task.assignee) : "lead"} name={rowPlace(row)} when={times.long} />
       </>} />;
     }
     const { publication } = row.entry;
@@ -255,7 +262,7 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
                     <span className="tx">
                       <span className="r1"><strong>{rowPlace(row)}</strong>{times?.short && <span>{times.short}</span>}</span>
                       <span className="r2">{rowSummary(row)}</span>
-                      <span className="r3">{rowCampaign(row)}{tag && <span className="qtag">{tag}</span>}</span>
+                      <span className="r3">{rowWhere(row)}{tag && <span className="qtag">{tag}</span>}</span>
                     </span>
                   </button>
                 </li>;
