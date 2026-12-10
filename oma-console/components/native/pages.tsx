@@ -5,17 +5,35 @@
 
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock, Monitor, Smartphone, Sparkles, Star } from "lucide-react";
 
 import { MarkdownContent } from "@/components/workspace-document";
 import { draftShape, personName } from "@/lib/draft-identity";
+import { emailDocument, isHtmlEmail, plainWords } from "@/lib/email-html";
 import { platformName } from "@/lib/publication-labels";
 import { markdownText } from "@/lib/workspace-document";
 import { PlatformMark } from "./mark";
 import { Face, Folded, Media, OtherFace, Rich, Words, address, host, images, useAgo, who, type DraftEdit, type Item } from "./parts";
 
 const markdown = (text: string) => <MarkdownContent className="np-prose" text={text} />;
+
+/**
+ * An HTML email, drawn as a mail app draws it and grown to its full height. Nothing in it runs: the sandbox allows no
+ * scripts. It keeps the same origin only so its height can be read; clicks pass through to the editor around it.
+ */
+function EmailFrame({ html, phone }: { html: string; phone: boolean }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(480);
+  const fit = useCallback(() => {
+    const page = frame.current?.contentDocument?.documentElement;
+    if (page) setHeight(Math.max(160, Math.ceil(page.getBoundingClientRect().height)));
+  }, []);
+  // A phone's narrow width makes the email longer.
+  useEffect(() => { fit(); }, [phone, fit]);
+  return <iframe ref={frame} className="np-email-html" title="The email" sandbox="allow-same-origin" referrerPolicy="no-referrer"
+    srcDoc={emailDocument(html)} onLoad={fit} style={{ height }} />;
+}
 
 /** When it goes out, as the newsletter's chips say it. */
 function sendTime(item: Item) {
@@ -27,8 +45,10 @@ function sendTime(item: Item) {
 export function EmailLook({ item, edit }: { item: Item; edit?: DraftEdit }) {
   const [phone, setPhone] = useState(false);
   const { name } = who(item);
-  const subject = item.content.title || markdownText(item.content.text).slice(0, 80);
+  const words = plainWords(item.content.text);
+  const subject = item.content.title || words.slice(0, 80);
   const list = item.account.displayName || item.account.id;
+  const html = isHtmlEmail(item.content.text);
   return <div className="np-mail-wrap">
     <div className="np-mail-chips">
       <span className="np-chip"><Clock size={14} aria-hidden="true" /><span suppressHydrationWarning>{sendTime(item)}</span></span>
@@ -41,7 +61,7 @@ export function EmailLook({ item, edit }: { item: Item; edit?: DraftEdit }) {
     <div className="np-inbox" aria-label="How it shows up in an inbox">
       <div className="np-inbox-head"><strong>Inbox</strong> How it shows up</div>
       <div className="np-inbox-row" data-ours=""><span className="np-inbox-from">{name}</span>
-        <span className="np-inbox-subject"><b>{subject}</b> – {markdownText(item.content.text).slice(0, 90)}</span></div>
+        <span className="np-inbox-subject"><b>{subject}</b> – {words.slice(0, 90)}</span></div>
       <div className="np-inbox-row" aria-hidden="true"><i /><i /></div>
       <div className="np-inbox-row" aria-hidden="true"><i /><i /></div>
     </div>
@@ -52,7 +72,8 @@ export function EmailLook({ item, edit }: { item: Item; edit?: DraftEdit }) {
             show={(title) => title} placeholder="Add a subject" />
           <span className="np-email-from"><Face item={item} size={20} /> {name}{list ? ` · to ${list}` : ""}</span>
         </header>
-        <Words className="np-email-body" value={item.content.text} edit={edit} label="the email" show={markdown} />
+        <Words className={"np-email-body" + (html ? " np-email-body-html" : "")} value={item.content.text} edit={edit} label="the email"
+          show={(text) => isHtmlEmail(text) ? <EmailFrame html={text} phone={phone} /> : markdown(text)} />
         <footer className="np-email-foot">You get this because you subscribed to {name}. <u>Unsubscribe</u></footer>
       </div>
     </article>

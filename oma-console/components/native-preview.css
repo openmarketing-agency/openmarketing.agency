@@ -346,6 +346,10 @@
 .np-email-subject { color: #1f1f1f; font-size: 20px; font-weight: 500; line-height: 1.3; }
 .np-email-from { display: inline-flex; align-items: center; gap: 6px; color: #5f6368; font-size: 12.5px; }
 .np-email-body { padding: 18px 28px; }
+/* An HTML email brings its own layout, edge to edge; in the editor a click on it opens its code. */
+.np-email-body-html:not(textarea) { padding: 0; }
+.np-email-html { display: block; width: 100%; border: 0; background: #fff; }
+.np-edit .np-email-html { pointer-events: none; }
 .np-email[data-phone] .np-email-body { padding: 16px 18px; }
 .np-email-body.np-edit-area, .np-blog-body.np-edit-area { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; line-height: 1.6; }
 .np-email-foot { padding: 18px 28px 24px; background: #faf8f5; color: #80868b; font-family: Roboto, Arial, sans-serif; font-size: 12px; line-height: 1.6; text-align: center; }

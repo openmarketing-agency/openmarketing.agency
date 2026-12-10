@@ -5,6 +5,7 @@
  */
 
 import { platformName } from "@/lib/publication-labels";
+import { plainWords } from "@/lib/email-html";
 import { markdownText } from "@/lib/workspace-document";
 import type { CampaignPublication } from "@/lib/server/agent-publications";
 
@@ -204,7 +205,7 @@ export function draftSummary(item: Draft) {
       || target.parent?.title?.trim();
     if (about) return `Reply: ${about}`;
   }
-  return content.title?.trim() || shortText(markdownText(content.text), 70) || draftHeadline(item);
+  return content.title?.trim() || shortText(plainWords(content.text), 70) || draftHeadline(item);
 }
 
 /** The channel a draft is filtered under in Approvals: a platform, or "web" and "email" for sites and newsletters. */
