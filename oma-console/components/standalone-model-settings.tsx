@@ -9,6 +9,7 @@ import type { StandaloneModels } from "@/lib/server/agent-workspace";
 
 import { Check } from "lucide-react";
 import { CamofoxSettings } from "@/components/camofox-settings";
+import { DefaultAgentTools } from "@/components/default-agent-tools";
 import { Cushion, logos } from "@/components/design-system";
 import { keyFieldLabel, ModelPicker, pickerTakesKey, useModelCatalog } from "@/components/model-picker";
 
@@ -57,6 +58,7 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
   const router = useRouter();
   const [refreshing, startTransition] = useTransition();
   const [camofoxBusy, setCamofoxBusy] = useState(false);
+  const [toolsBusy, setToolsBusy] = useState(false);
   const [supersededRevision, setSupersededRevision] = useState<string>();
   const actionRevision = result.models?.revision;
   const reloadModels = useCallback(() => {
@@ -143,11 +145,12 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
           </Field>
         </div>
       </fieldset>
-      <CamofoxSettings blocked={pending || refreshing} onBusy={setCamofoxBusy} onSettled={reloadModels} />
+      {!setup && <DefaultAgentTools blocked={pending || refreshing || camofoxBusy} onBusy={setToolsBusy} onSettled={reloadModels} />}
+      <CamofoxSettings blocked={pending || refreshing || toolsBusy} onBusy={setCamofoxBusy} onSettled={reloadModels} />
       <div className="ds-savebar">
         {result.error && <p className="ds-problem" role="alert">{result.error}</p>}
         {result.models && !result.error && !pending && <p className="ds-saved" role="status"><Check size={15} strokeWidth={3} aria-hidden="true" />Saved to both agents</p>}
-        <Cushion type="submit" tone="navy" size="control" disabled={pending || camofoxBusy || refreshing}>
+        <Cushion type="submit" tone="navy" size="control" disabled={pending || camofoxBusy || toolsBusy || refreshing}>
           {pending ? "Syncing both agents…" : setup ? "Sync and continue" : "Save changes"}
         </Cushion>
       </div>

@@ -164,7 +164,7 @@ export function ExternalMcpManager() {
     <header className="ds-page-head">
       <div>
         <h1 id="external-mcps-title">External MCPs</h1>
-        <p>Add a named Streamable HTTP service. To give a campaign access, choose the External MCP by name in Campaign → Tools, then use Sync tools.</p>
+        <p>Add a named Streamable HTTP service. To give a campaign access, choose the External MCP by name in Campaign → Tools, then use Sync tools. To give it to the default agent, connect it in Settings.</p>
       </div>
     </header>
     {error && <p className="ds-problem" role="alert">{error}</p>}
