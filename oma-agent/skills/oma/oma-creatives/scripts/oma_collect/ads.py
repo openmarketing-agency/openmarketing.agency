@@ -50,7 +50,7 @@ class Library:
 
 def _blocked(state, what: str) -> AdsResult | None:
     if state.verdict == "captcha":
-        return AdsResult([], "blocked", f"{what} showed a bot challenge; it was not solved or bypassed.", "captcha", False)
+        return AdsResult([], "blocked", f"{what} showed a bot challenge; clear it in the browser and rerun the source.", "captcha", False)
     if state.verdict == "error":
         why = "showed a firewall block page" if state.denied else f"returned HTTP {state.http_status} with no public content"
         return AdsResult([], "blocked", f"{what} {why}; collect it again later.", "denied", False)
@@ -423,8 +423,8 @@ def _tiktok_search(browser, country: str, name: str) -> AdsResult | None:
     if not (browser.js(f"({_TT_SEARCH})({json.dumps(name)})") or {}).get("ok"):
         return AdsResult([], "not_checked", "The TikTok ad library search form was not found.", "search_unavailable", False)
     if browser.current().verdict == "captcha":
-        return AdsResult([], "blocked", "The TikTok ad library showed a bot challenge on search; it was not solved "
-                         "or bypassed.", "captcha", False)
+        return AdsResult([], "blocked", "The TikTok ad library showed a bot challenge on search; clear it in the "
+                         "browser and rerun the source.", "captcha", False)
     return None
 
 
