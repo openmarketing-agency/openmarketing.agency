@@ -58,7 +58,8 @@ function YouTubeLook({ item, edit }: { item: Item; edit?: DraftEdit }) {
           show={(title) => title} placeholder="Add a title" />
         <Channel name={name} face={<Face item={item} size={40} />} subscribe="Edit video" />
         <div className="np-yt-desc">
-          <strong>Goes live when it’s approved</strong>
+          <strong>{item.status === "published" ? "Live on YouTube" : item.status === "failed" ? "It didn’t go live"
+            : item.status === "pending_approval" ? "Goes live when it’s approved" : "Approved. It goes live soon"}</strong>
           <Words className="np-yt-words" value={content.text} edit={edit} label="the description" />
         </div>
       </div>

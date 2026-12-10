@@ -516,7 +516,9 @@
   font-size: 13px;
   font-weight: 700;
 }
-.runtime-chat[data-panel] .chat-about strong { overflow: hidden; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+/* "About:" keeps to one line; the draft's name gives way, cut short, in a narrow panel. */
+.runtime-chat[data-panel] .chat-about { white-space: nowrap; }
+.runtime-chat[data-panel] .chat-about strong { min-width: 0; overflow: hidden; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .runtime-chat[data-panel] .chat-about button {
   display: inline-flex;
   flex: none;

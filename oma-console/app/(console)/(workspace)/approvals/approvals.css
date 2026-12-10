@@ -40,6 +40,8 @@
 .flash svg { flex: none; color: #2e9e62; }
 
 .ap-g { display: grid; grid-template-columns: 360px minmax(0, 1fr); align-items: start; gap: 22px; }
+.ap-g[data-empty] { grid-template-columns: minmax(0, 1fr); }
+.ap-g[data-empty] > .ap-te { justify-self: center; width: 100%; max-width: 640px; }
 .ap-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ap-l { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 8px; border-radius: 22px; background: #faf8f5;
   box-shadow: inset 0 1px 3px rgba(10, 37, 48, 0.08); list-style: none; }

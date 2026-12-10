@@ -172,6 +172,8 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
   const pager: Pager = { index, total: visible.length, move: (step) => { const next = visible[index + step]; if (next) open(next); } };
   const several = chosen === "all" && new Set(inTab.map(rowCampaign)).size > 1;
   const older = chosen !== "all" && tab === "approve" ? groups.find(({ id }) => id === chosen)?.nextCursor : undefined;
+  // With nothing listed, the empty card takes the whole row rather than leaving a blank column beside it.
+  const side = visible.length > 0 || (tab === "blockers" && moreTasks > 0) || Boolean(older);
 
   function detail(row: Row) {
     const times = now === null ? { short: "", long: "" } : rowTimes(row, now);
@@ -238,8 +240,8 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
 
         {flash && <div className="flash" role="status"><CircleCheck size={18} strokeWidth={2.4} aria-hidden="true" /><span>{flash}</span></div>}
 
-        <div className="ap-g">
-          <div className="ap-side">
+        <div className="ap-g" data-empty={!side || undefined}>
+          {side && <div className="ap-side">
             {visible.length > 0 && <nav aria-label={tab === "approve" ? "Drafts to approve" : "Blockers"}>
               <ul className="ap-l">{visible.map((row) => {
                 const on = row === current;
@@ -264,7 +266,7 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
             {tab === "blockers" && moreTasks > 0 && <p className="ap-hint">
               {moreTasks} more blocked {moreTasks === 1 ? "task" : "tasks"}. Answer these first and the rest show up here.</p>}
             {older && <Link className="cb wh sm q-cush ap-older" href={`/approvals?campaign=${encodeURIComponent(chosen)}&before=${older}`}>Older drafts</Link>}
-          </div>
+          </div>}
 
           {current ? <section className="ap-d" data-type={current.type} aria-live="polite" aria-label={rowSummary(current)}>{detail(current)}</section>
             : <div className="ap-d ap-te">

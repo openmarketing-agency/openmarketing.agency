@@ -9,7 +9,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { ArrowRight, ArrowUpRight, CalendarClock, Check, Coins, KeyRound, Plug, SkipForward, Upload, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, CalendarClock, Check, ChevronDown, Coins, KeyRound, Plug, SkipForward, Upload, X } from "lucide-react";
 
 import { answerBlockedTask } from "@/app/actions/tasks";
 import { NativePreview } from "@/components/native-preview";
@@ -44,8 +44,9 @@ const nextSteps: Record<string, string> = {
 function answerIcon(text: string) {
   const size = 22;
   if (/sign ?in|log ?in|password|key/i.test(text)) return <KeyRound size={size} aria-hidden="true" />;
+  // Doing it yourself comes first: "I'll upload the mu-plugin files myself" is an upload, not a plugin to connect.
+  if (/\bupload|\bmyself\b/i.test(text)) return <Upload size={size} aria-hidden="true" />;
   if (/connect|plug|install/i.test(text)) return <Plug size={size} aria-hidden="true" />;
-  if (/upload|files?\b|myself|i[’']ll/i.test(text)) return <Upload size={size} aria-hidden="true" />;
   if (/budget|raise|spend|\$|€|£|pay/i.test(text)) return <Coins size={size} aria-hidden="true" />;
   if (/wait|later|until|tomorrow|next week|month/i.test(text)) return <CalendarClock size={size} aria-hidden="true" />;
   if (/skip|drop|ignore/i.test(text)) return <SkipForward size={size} aria-hidden="true" />;
@@ -100,7 +101,8 @@ export function TaskBlocker({ task, head, onDone }: { task: BlockedTask; head: R
       onSend={(body) => answer("note", { body }, `Sent to ${agent}. It’s off your list until they reply.`)} />
     {error && <p className="ds-problem" role="alert">{error}</p>}
     {comments.length > 0 && <details className="tech">
-      <summary>{comments.length === 1 ? "The latest comment" : `The latest ${comments.length} comments`}</summary>
+      <summary><ChevronDown size={15} strokeWidth={2.6} aria-hidden="true" />
+        {comments.length === 1 ? "The latest comment" : `The latest ${comments.length} comments`}</summary>
       <ol className="ap-comments">{comments.map((comment) => <li key={comment.id}>
         <strong>{comment.author ? agentDisplayName({ id: comment.author, name: comment.author }) : "Unknown author"}</strong>
         <span>{comment.userSummary?.trim() || comment.body}</span>

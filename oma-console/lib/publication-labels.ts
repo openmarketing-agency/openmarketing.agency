@@ -3,7 +3,9 @@
 export const platformLabels: Record<string, string> = {
   x: "X", twitter: "X", linkedin: "LinkedIn", discord: "Discord", facebook: "Facebook",
   instagram: "Instagram", reddit: "Reddit", slack: "Slack", email: "Email", wordpress: "WordPress", ghost: "Ghost",
-  github: "GitHub",
+  github: "GitHub", youtube: "YouTube", tiktok: "TikTok", threads: "Threads", bluesky: "Bluesky", mastodon: "Mastodon",
+  pinterest: "Pinterest", telegram: "Telegram", whatsapp: "WhatsApp", "hacker-news": "Hacker News", hackernews: "Hacker News",
+  hn: "Hacker News", "google-business-profile": "Google Business Profile",
   "toolfound-mcp": "Toolfound", azn8: "AZN8", "another-directory": "Another Directory",
   curlship: "CurlShip", nowfound: "NowFound", "awesome-tools": "Awesome Tools", "saas-page": "SaaS Page",
   "product-hunt": "Product Hunt", tinylaunch: "TinyLaunch", launchonit: "LaunchOnIt", devhunt: "DevHunt",

@@ -143,15 +143,22 @@ export function DraftEditor({ campaign, item, from, author, chat }: {
     });
   }
 
-  const panel = useMemo<CampaignChat>(() => ({
-    crew: [author.role], expanded: false, toggleExpanded: () => undefined, fixed: true,
-    heading: `Edit with ${author.name}`, subheading: `Changes show up in the ${shapeWord(item)}`,
-    about: { key: item.revision, label: draftHeadline(item), prefix: draftAboutPrefix(item) },
-    intro: item.rationale ? { title: `Why ${author.name} wrote it`, text: item.rationale, from: { name: author.name, role: author.role } }
-      : { title: `Ask ${author.name} for changes`, text: "Say what should change. The new version shows up here and in Approvals." },
-    suggestions: pending ? suggestionsFor[shape] ?? postSuggestions : [],
-    placeholder: `Tell ${author.name} what to change`,
-  }), [author.name, author.role, item, pending, shape]);
+  // The chat names the draft only while it waits for approval: after that there is nothing left to change.
+  const panel = useMemo<CampaignChat>(() => {
+    const agent = author.role === "lead" ? "the team lead" : author.name;
+    const why = item.rationale ? { title: `Why ${author.name} wrote it`, text: item.rationale, from: { name: author.name, role: author.role } } : undefined;
+    return pending ? {
+      crew: [author.role], expanded: false, toggleExpanded: () => undefined, fixed: true,
+      heading: `Edit with ${agent}`, subheading: `Changes show up in the ${shapeWord(item)}`,
+      about: { key: item.revision, label: draftHeadline(item), prefix: draftAboutPrefix(item) },
+      intro: why ?? { title: `Ask ${agent} for changes`, text: "Say what should change. The new version shows up here and in Approvals." },
+      suggestions: suggestionsFor[shape] ?? postSuggestions, placeholder: `Tell ${agent} what to change`,
+    } : {
+      crew: [author.role], expanded: false, toggleExpanded: () => undefined, fixed: true, heading: `Ask ${agent}`,
+      intro: why ?? { title: `Ask ${agent}`, text: `Ask how the ${shapeWord(item)} did, or for the next one.` },
+      placeholder: `Ask ${agent} about this ${shapeWord(item)}`,
+    };
+  }, [author.name, author.role, item, pending, shape]);
 
   const checks = plainChecks(shown);
   return (
