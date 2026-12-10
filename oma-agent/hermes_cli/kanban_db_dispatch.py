@@ -940,6 +940,39 @@ _PROTOCOL_VIOLATION_FAILURE_LIMIT = 3
 # Closed runs to walk when counting the streak; it trips at a handful anyway.
 _PROTOCOL_VIOLATION_SCAN_LIMIT = 50
 
+# A run stopped from outside — Ctrl+C, a stack stop or restart, the owner cancelling the
+# turn — says nothing about the task, so it is requeued without counting a failure, and a
+# stop that hits every running worker at once is not a "systemic" crash. Only a long
+# interrupt-only STREAK (``_interrupt_streak``) blocks the card, so something that keeps
+# stopping one task cannot respawn it forever. Per-task ``max_retries`` does not apply.
+_INTERRUPT_LIMIT = 5
+_INTERRUPT_EXIT_CODES = frozenset({128 + signal.SIGINT, 128 + signal.SIGTERM})
+_INTERRUPT_SIGNALS = frozenset({int(signal.SIGINT), int(signal.SIGTERM)})
+_INTERRUPTED_ADMISSION = "owner admission settled interrupted"
+
+
+def _interrupt_streak(conn: sqlite3.Connection, task_id: str) -> int:
+    """Count the task's trailing run of interrupted runs (``interrupted`` run-metadata marker).
+
+    Rate-limited runs are neutral, as for ``_protocol_violation_streak``; any other closed
+    run breaks the streak.
+    """
+    streak = 0
+    rows = conn.execute(
+        "SELECT outcome, metadata FROM task_runs "
+        "WHERE task_id = ? AND ended_at IS NOT NULL "
+        "ORDER BY id DESC LIMIT ?",
+        (task_id, _PROTOCOL_VIOLATION_SCAN_LIMIT),
+    ).fetchall()
+    for row in rows:
+        if (row["outcome"] or "") == "rate_limited":
+            continue
+        if _kb._json_dict(row["metadata"]).get("interrupted"):
+            streak += 1
+            continue
+        break
+    return streak
+
 
 def _protocol_violation_streak(conn: sqlite3.Connection, task_id: str) -> int:
     """Count the task's trailing run of clean-exit protocol violations.
@@ -1051,6 +1084,9 @@ class _DeadWorker:
     terminal_provider: bool = False
     """``KANBAN_TERMINAL_PROVIDER_EXIT_CODE``: the provider rejected the worker's
     credential/model — trips the breaker on this first occurrence."""
+    interrupted: bool = False
+    """Stopped from outside (SIGINT/SIGTERM, or its owner settled the turn as interrupted):
+    requeued without counting a failure, against the bounded ``_INTERRUPT_LIMIT`` streak."""
 
     @property
     def run_outcome(self) -> str:
@@ -1196,6 +1232,11 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
             exit_code = managed_run_exit_code(conn, row["id"], pid, row["claim_lock"])
             dead = _classify_dead_worker(pid, row["claim_lock"], exit_code, task_id=row["id"], board=board)
             apply_attempt_note(conn, row["id"], pid, dead)
+            if _was_interrupted(dead):
+                # Before the run closes: ``_end_run`` copies the marker into the run metadata
+                # that ``_interrupt_streak`` reads.
+                dead.interrupted = True
+                dead.event_payload["interrupted"] = True
             retry_status = _kb._retry_status_for_run(conn, row["id"])
             dead.event_payload["retry_status"] = retry_status
             cur = conn.execute(
@@ -1224,7 +1265,7 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
                 "outcome": dead.run_outcome,
                 "retry_status": retry_status,
             })
-            if dead.rate_limited or dead.protocol_violation:
+            if dead.rate_limited or dead.protocol_violation or dead.interrupted:
                 # Stamp last_failure_error WITHOUT touching ``consecutive_failures``:
                 # a rate-limited requeue must show ``check_respawn_guard`` a quota
                 # blocker; a below-budget protocol violation never reaches
@@ -1242,6 +1283,17 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
     return sweep
 
 
+def _was_interrupted(dead: "_DeadWorker") -> bool:
+    """The worker was stopped from outside rather than failing on its own."""
+    if dead.rate_limited or dead.protocol_violation or dead.terminal_provider:
+        return False
+    if dead.kind == "nonzero_exit" and dead.code in _INTERRUPT_EXIT_CODES:
+        return True
+    if dead.kind == "signaled" and dead.code in _INTERRUPT_SIGNALS:
+        return True
+    return dead.event_payload.get("attempt_note") == _INTERRUPTED_ADMISSION
+
+
 def _account_crashes(conn: sqlite3.Connection, crash_details: list) -> list[str]:
     """Count each crash against the breaker; returns the task ids it tripped.
 
@@ -1254,6 +1306,8 @@ def _account_crashes(conn: sqlite3.Connection, crash_details: list) -> list[str]
     auto_blocked: list[str] = []
     fp_counts: dict[str, int] = {}
     for _, _, _, dead in crash_details:
+        if dead.interrupted:
+            continue  # one stop interrupts every running worker; that is not a systemic error
         fp = _error_fingerprint(dead.error_text)
         fp_counts[fp] = fp_counts.get(fp, 0) + 1
     for tid, pid, claimer, dead in crash_details:
@@ -1288,6 +1342,21 @@ def _account_crashes(conn: sqlite3.Connection, crash_details: list) -> list[str]
                     "protocol_violation_limit": violation_limit,
                 },
             )
+        elif dead.interrupted:
+            streak = _interrupt_streak(conn, tid)
+            if streak < _INTERRUPT_LIMIT:
+                # Already back at its phase with the error stamped; no failure counted.
+                continue
+            tripped = _record_task_failure(
+                conn, tid,
+                error=error_text,
+                outcome="crashed",
+                failure_limit=_INTERRUPT_LIMIT,
+                force_trip=True,
+                release_claim=False,
+                end_run=False,
+                event_payload_extra={"pid": pid, "claimer": claimer, "interrupted": streak},
+            )
         elif dead.terminal_provider:
             # A retry cannot heal a revoked credential or a missing model, so
             # the whole ``failure_limit`` budget would be spent on identical
@@ -1308,6 +1377,7 @@ def _account_crashes(conn: sqlite3.Connection, crash_details: list) -> list[str]
             if is_systemic:
                 # Trips at 1, below any ``failure_limit``: hold it for an operator.
                 extra["sticky"] = True
+                extra["systemic"] = True
             tripped = _record_task_failure(
                 conn, tid,
                 error=error_text,
@@ -1369,6 +1439,31 @@ def detect_crashed_workers(conn: sqlite3.Connection, board: Optional[str] = None
                 **hook_fields,
             )
     return sweep.crashed
+
+
+def _stopped_summary(outcome: str, failures: int, payload: Mapping[str, Any]) -> str:
+    """Why OMA stopped retrying a task, in words for the person who reads the board.
+
+    No ids, exit codes or logs: those stay in ``error``. The Console and chat alerts show
+    this sentence, and offer to try again or close the task.
+    """
+    def times(count: int) -> str:
+        return "once" if count == 1 else "twice" if count == 2 else f"{count} times"
+
+    if payload.get("terminal_provider"):
+        return "The AI provider refused this agent's key or model, so OMA stopped the task. Fix the provider, then try again."
+    if interrupted := payload.get("interrupted"):
+        return (f"The run was stopped before it finished {times(int(interrupted))} in a row, "
+                "for example by a restart, so OMA paused the task.")
+    if violations := payload.get("protocol_violations"):
+        return f"The agent ended its run without reporting a result {times(int(violations))} in a row, so OMA paused the task."
+    if payload.get("systemic"):
+        return "The same error stopped several tasks at once, so OMA paused them until someone checks it."
+    if outcome == "timed_out":
+        return f"The run ran out of time {times(failures)} in a row, so OMA paused the task."
+    if outcome == "spawn_failed":
+        return f"OMA couldn't start the agent {times(failures)} in a row, so it paused the task."
+    return f"The run failed {times(failures)} in a row, so OMA paused the task."
 
 
 def _record_task_failure(
@@ -1490,6 +1585,7 @@ def _record_task_failure(
             payload["sticky"] = True
         if event_payload_extra:
             payload.update(event_payload_extra)
+        payload["summary"] = _stopped_summary(outcome, failures, payload)
         _kb._append_event(conn, task_id, "gave_up", payload, run_id=run_id)
         return True
 

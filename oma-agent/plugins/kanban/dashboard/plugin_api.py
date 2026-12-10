@@ -406,6 +406,17 @@ def _compact_comments(conn: sqlite3.Connection, task_id: str) -> tuple[list[dict
     return comments, rows[0]["total"] - len(comments) if rows else 0
 
 
+def _stop_summary(conn: sqlite3.Connection, task: kanban_db.Task) -> str | None:
+    """Why OMA stopped retrying a blocked task, in the person's words (the open ``gave_up`` summary)."""
+    if task.status != "blocked":
+        return None
+    latest = kanban_db.latest_block_event(conn, task.id)
+    if not latest or latest["kind"] != "gave_up":
+        return None
+    payload = json.loads(latest["payload"] or "{}")
+    return _compact_text(payload.get("summary") if isinstance(payload, dict) else None, 300) or None
+
+
 def _compact_task_detail(conn: sqlite3.Connection, task: kanban_db.Task) -> dict:
     task_id = task.id
     task_fields: dict[str, Any] = {name: _compact_text(getattr(task, name), limit) for name, limit in (
@@ -447,6 +458,7 @@ def _compact_task_detail(conn: sqlite3.Connection, task: kanban_db.Task) -> dict
         "events": [{**dict(row), "kind": _compact_text(row["kind"], 40)} for row in reversed(events)],
         "runs": [{key: _compact_text(row[key], run_limits[key]) if key in run_limits else row[key]
                   for key in row.keys()} for row in reversed(runs)],
+        "stop_summary": _stop_summary(conn, task),
     }
 
 
