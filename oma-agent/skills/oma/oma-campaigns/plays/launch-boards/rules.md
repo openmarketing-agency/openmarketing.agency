@@ -13,6 +13,7 @@ The product goes live on each launch board that fits it, on a free launch day, w
 ## Craft
 - Copy comes from verified brand facts and the saved voice: what the product does, for whom, and what is new. Nothing on the roadmap is presented as shipped.
 - Each board gets its own fields and limits (tagline length, topics, categories); don't paste one blurb everywhere.
+- Read each board's live options before drafting (Product Hunt topics through `get_launch_context` with `topic=`, never `get_categories` names; SaaS Page's and TinyLaunch's category lists): see [Research the board's live options first](../../references/product-launches.md#research-the-boards-live-options-first). Never guess a value the board picks from a list.
 - Images come from the brand assets or the live product, at the sizes each board asks for.
 - Product Hunt launches carry a short launch film of the real product. Product Hunt takes it as a YouTube link, so the film is uploaded to the brand's YouTube through OMA first. Without a connected YouTube channel, launch without the film and say so once in the review; never hold the launch for it.
 

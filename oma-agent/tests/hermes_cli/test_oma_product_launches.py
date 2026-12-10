@@ -152,6 +152,42 @@ def test_one_launch_per_board_per_campaign(launch_campaign):
         publications.save_publication(home, "demo", AUTHOR, _launch())
 
 
+def test_a_product_hunt_topic_is_checked_with_product_hunt_before_approval(launch_campaign, monkeypatch):
+    from hermes_cli.oma_campaigns import launch_producthunt
+
+    home, _ = launch_campaign
+    topics = {"Developer Tools": "t1", "Medical": "t2", "Artificial Intelligence": "t3"}
+
+    def call(tool, arguments):
+        assert tool == "get_launch_context" and arguments["url"] == PRODUCT
+        rows = [{"id": value, "name": key} for key, value in topics.items()
+                if arguments["topic"].split()[0].casefold() in key.casefold()]
+        return {"status": "ok", "data": {"context": {"lookups": {"topics": rows or [
+            {"id": "t3", "name": "Artificial Intelligence"}, {"id": "t4", "name": "Productivity"}]}}}}
+
+    monkeypatch.setattr(launch_producthunt, "ProductHuntProvider",
+                        lambda home: ProductHuntProvider(home, call=call))
+    # A category name from get_categories is refused at save, with the real topics to choose from.
+    wrong = _launch("product-hunt", {**HUNT, "topics": ["Medical", "Workflow Automation"]})
+    with pytest.raises(publications.PublicationError, match="no topic named 'Workflow Automation'") as error:
+        publications.save_publication(home, "demo", AUTHOR, wrong)
+    assert "Artificial Intelligence, Productivity" in str(error.value) and "get_categories" in str(error.value)
+    saved = publications.save_publication(home, "demo", AUTHOR,
+                                          _launch("product-hunt", {**HUNT, "topics": ["Medical", "Developer Tools"]}))
+    assert saved["status"] == "pending_approval"
+
+
+def test_a_product_hunt_draft_saves_when_product_hunt_cannot_be_asked(launch_campaign, monkeypatch):
+    from hermes_cli.oma_campaigns import launch_producthunt
+
+    def down(tool, arguments):
+        raise OSError("offline")
+
+    monkeypatch.setattr(launch_producthunt, "ProductHuntProvider", lambda home: ProductHuntProvider(home, call=down))
+    home, _ = launch_campaign
+    assert publications.save_publication(home, "demo", AUTHOR, _launch("product-hunt", HUNT))["status"] == "pending_approval"
+
+
 def test_a_browser_launch_board_gets_browser_steps(launch_campaign):
     home, _ = launch_campaign
     payload = _launch("devhunt", {"tagline": "Release notes your users read", "description": "Demo for developers."})

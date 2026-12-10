@@ -461,6 +461,13 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
             raise PublicationError(409, f"OMA skips {passed['name']}: {SKIP_REASONS[passed['skipped']]}.{later}")
     if publication_id is None and draft["kind"] == LAUNCH_KIND:
         _check_new_launch(directory, draft["platform"])
+    if draft["kind"] == LAUNCH_KIND and draft["platform"] == "product-hunt":
+        from .launch_producthunt import check_topics
+
+        try:
+            check_topics(home, draft["content"].get("text", ""), draft["target"]["url"])
+        except ValueError as error:
+            raise PublicationError(422, str(error)) from None
     item_id = publication_id if publication_id is not None else uuid4().hex
     at = _now()
     with connect_campaign_data(directory, write=True) as conn:

@@ -350,8 +350,11 @@ class ProductHuntProvider:
             exact = [row for row in rows if str(row.get("name", "")).casefold() == name.casefold()]
             match = (exact or [row for row in rows if row.get("match") in {"name", "alias"}] or [None])[0]
             if match is None:
-                raise DirectoryProviderError(f"Product Hunt has no topic named {name!r}. Revise the launch with "
-                                             "another topic.", needs_action=True, next_step="revise")
+                found = [str(row["name"])[:60] for row in rows if isinstance(row.get("name"), str)][:6]
+                near = f" Its closest topics are: {', '.join(found)}." if found else ""
+                raise DirectoryProviderError(f"Product Hunt has no topic named {name!r}.{near} Revise the launch with "
+                                             "Product Hunt topic names (get_launch_context with topic=..., not "
+                                             "get_categories).", needs_action=True, next_step="revise")
             if match["id"] not in ids:
                 ids.append(match["id"])
         return ids
@@ -486,3 +489,14 @@ class ProductHuntProvider:
         receipt.setdefault("launch_date", launch_day)
         return receipt
 
+
+
+def check_topics(home: Path, description: str, url: str, *, provider: "ProductHuntProvider | None" = None) -> None:
+    """Resolve each topic the way launch day will, when the draft is saved, so its writer fixes a wrong one before
+    anyone approves it. Only Product Hunt's own answer refuses a draft; when it can't be asked, launch day checks."""
+    topics = validate_details(description, url)["topics"]
+    try:
+        (provider or ProductHuntProvider(home))._topics(url, topics)
+    except DirectoryProviderError as error:
+        if error.next_step == "revise":
+            raise ValueError(str(error)) from None

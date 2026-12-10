@@ -30,6 +30,15 @@ Launch boards belong to the campaign that owns Authority (its `launch-boards` wo
 4. **One launch per board.** OMA refuses a second launch draft for a board the campaign already has. A product sent to Toolfound or SaaS Page as a directory listing is not sent again as a launch.
 5. **Copy.** Write the launch copy from verified brand facts and the saved brand voice. Never ask for upvotes, never pay hunters, never use vote groups, and never ask anyone to comment. Take the logo, thumbnail and screenshots from the brand assets, or from images the product site serves (see [Images and domain proof](directory-listings.md#images-and-domain-proof)).
 
+## Research the board's live options first
+
+Every value a board picks from a list (topic, category, pricing type, launch day or week, product type) comes from the board itself, read just before drafting. Never guess one, never reuse a name from another list, and record on the task where each value came from.
+
+- **Product Hunt** (connected Product Hunt MCP): call `get_launch_context` with the product `url` for the composer limits, allowed pricing types, open launch days, eligibility and any existing product. Then look up each topic with `get_launch_context` and `topic=<name>`, and use the exact name it returns. Topics and categories are different lists: `get_categories` lists browse categories, and its names are not launch topics. OMA checks the topics with Product Hunt when the draft is saved and refuses an unknown one, naming the closest real topics.
+- **SaaS Page**: `GET https://www.saaspa.ge/api/agent/launch` lists the field rules, category slugs and which weeks are open.
+- **TinyLaunch**: `GET https://www.tinylaunch.com/api/v1/categories` lists the category names and IDs.
+- **Browser boards** (LaunchOnIt, DevHunt, Fazier, Peerlist): read the options from the board's own form or MCP (LaunchOnIt has one) before writing; when the form is behind a sign-in, the publisher reads it and the writer revises.
+
 ## Save a launch draft
 
 From a campaign profile, pass the JSON on standard input to `hermes --run-module hermes_cli.oma_campaigns.publications save`. `content.title` is the product name, `target` is the product site (hostname without `www`, public HTTPS URL without a query), and `account.id` is the connected Gmail address the board signs in or mails to (for Product Hunt, the maker's email). `content.text` holds the board's fields as a JSON string:
@@ -49,7 +58,7 @@ From a campaign profile, pass the JSON on standard input to `hermes --run-module
 
 | Board | `content.text` fields |
 | --- | --- |
-| `product-hunt` | `tagline` (≤60), `description` (≤500; Product Hunt's own limit applies), `pricing` (`free`, `free_options`, `payment_required`), `topics` (1–3 topic names), `thumbnail_url`; optional `first_comment`, `gallery_urls` (≤8), `launch_date` (`next-open` or a `YYYY-MM-DD` Pacific day), `additional_links` (≤5), `maker` (default true: the connected account is the maker), `twitter_handle`, `video_url` |
+| `product-hunt` | `tagline` (≤60), `description` (≤500; Product Hunt's own limit applies), `pricing` (`free`, `free_options`, `payment_required`), `topics` (1–3 Product Hunt topic names, each looked up with `get_launch_context` `topic=`; see [Research the board's live options first](#research-the-boards-live-options-first)), `thumbnail_url`; optional `first_comment`, `gallery_urls` (≤8), `launch_date` (`next-open` or a `YYYY-MM-DD` Pacific day), `additional_links` (≤5), `maker` (default true: the connected account is the maker), `twitter_handle`, `video_url` |
 | `tinylaunch` | `tagline` (≤60), `description` (plain text), `category` (a TinyLaunch category name or ID), `logo_url` (PNG, JPEG or WebP, at most 200 KB), `maker` `{first_name, handle (5–20 letters, digits, _), last_name?, x_handle?}`; optional `launch_date` (`next-free` or a free date) |
 | `toolfound-mcp` | Plain text description, as for the Toolfound directory route; the inbox must be on the product's domain |
 | `saas-page` | The Agent API fields, as for the SaaS Page directory route: `tagline`, `description`, `longDescription`, `logo`, `images`, `category`, `tags`, `productType`, `pricingModel`, `hasFreePlan`, `developmentStage`, `weekStart` |
