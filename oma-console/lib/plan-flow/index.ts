@@ -6,4 +6,4 @@
 export { glyphStage, glyphStages, PERSON, planFlowSchema, type Glyph, type GlyphStage, type PlanFlow, type PlanFlowPhase, type PlanFlowStep } from "./spec";
 export { parsePlanFlow, type PlanFlowResult } from "./parse";
 export { layoutPlanFlow, WIDE_WIDTH, type FlowGoalNode, type FlowLane, type FlowNode, type FlowPill, type FlowStepNode, type PlanFlowLayout } from "./layout";
-export { PACE, planFlowTimeline, type PlanFlowTimeline } from "./timeline";
+export { LONGEST_RUN, PACE, planFlowTimeline, type Pace, type PlanFlowTimeline } from "./timeline";

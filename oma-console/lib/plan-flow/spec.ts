@@ -34,7 +34,8 @@ export function glyphStage(glyph: Glyph): GlyphStage {
 /** The reserved agent name for a step a person does, such as merging a pull request. */
 export const PERSON = "you";
 
-// Short limits are the point: each card is read at a glance; the plan's own text has the details.
+// Short text is the point: each card is read at a glance; the plan's own text has the details. A plan has as
+// many phases and cards as it needs.
 const line = (max: number) => z.string().trim().min(1).max(max);
 const slug = z.string().trim().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "Use a lowercase id, such as technical-auditor");
 
@@ -66,13 +67,13 @@ export const planFlowPhase = z.object({
   name: line(24),
   /** When it happens, such as "Weeks 0–2". */
   when: line(24).optional(),
-  steps: z.array(planFlowStep).min(1).max(6),
+  steps: z.array(planFlowStep).min(1),
 }).strict();
 
 export const planFlowSchema = z.object({
   /** One sentence on what the campaign covers and what stays with the person. */
   scope: line(180).optional(),
-  phases: z.array(planFlowPhase).min(1).max(4),
+  phases: z.array(planFlowPhase).min(1),
   goal: z.object({
     text: line(160),
     /** Up to three things that show progress, such as "Pages indexed". */
@@ -80,9 +81,7 @@ export const planFlowSchema = z.object({
   }).strict(),
   /** Up to three short side notes, such as hand-offs to another campaign. */
   notes: z.array(line(100)).max(3).optional(),
-}).strict().refine((flow) => flow.phases.reduce((sum, phase) => sum + phase.steps.length, 0) <= 12, {
-  message: "Keep the flow to 12 steps or fewer", path: ["phases"],
-});
+}).strict();
 
 export type PlanFlow = z.infer<typeof planFlowSchema>;
 export type PlanFlowPhase = z.infer<typeof planFlowPhase>;

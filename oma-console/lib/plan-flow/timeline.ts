@@ -29,8 +29,18 @@ export type Pace = {
 
 export const PACE: Pace = { lead: 300, dwell: 900, speed: 0.5 };
 
-export function planFlowTimeline(layout: PlanFlowLayout, pace: Partial<Pace> = {}): PlanFlowTimeline {
-  const { lead, dwell, speed } = { ...PACE, ...pace };
+/** The longest a run takes: a plan with many cards moves faster rather than running longer. */
+export const LONGEST_RUN = 18_000;
+
+function runTime(layout: PlanFlowLayout, { lead, dwell, speed }: Pace) {
+  return lead + layout.nodes.length * dwell + (layout.nodes.at(-1)?.at ?? 0) / speed;
+}
+
+export function planFlowTimeline(layout: PlanFlowLayout, pace: Partial<Pace> = {}, longest = LONGEST_RUN): PlanFlowTimeline {
+  const asked = { ...PACE, ...pace };
+  // Squeeze the waits and the moves alike, so a long plan keeps its rhythm.
+  const squeeze = Math.max(1, (runTime(layout, asked) - asked.lead) / (longest - asked.lead));
+  const { lead, dwell, speed } = { ...asked, dwell: asked.dwell / squeeze, speed: asked.speed * squeeze };
   const nodes: PlanFlowTimeline["nodes"] = [];
   let time = lead;
   layout.nodes.forEach((node, i) => {
