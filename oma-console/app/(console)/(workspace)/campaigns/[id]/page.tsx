@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { answerBlockedTask } from "@/app/actions/tasks";
+import { answerBlockedTask, operateTask } from "@/app/actions/tasks";
 import { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { campaignTone } from "@/app/onboarding/campaign-look";
 import { CampaignDetail } from "@/components/campaign-detail";
@@ -103,7 +103,7 @@ async function Detail({ params, searchParams }: Props) {
         missingTools={tools ? unconnectedTools(tools).map(({ id: tool, name }) => ({ id: tool, name })) : []}
         connectHref={started ? campaignPath(saved.id, "tools") : `/campaigns/${saved.id}/connect`}
         agents={agentNames} update={updateCampaignPublicationAction} askDraft={typeof ask === "string" ? ask : undefined}
-        blockers={blockers} taskCounts={kanban} tasks={{ answer: answerBlockedTask }}
+        blockers={blockers} taskCounts={kanban} tasks={{ answer: answerBlockedTask, operate: operateTask }}
         // The campaign's own chat sits in its Overview, as "Ask the agents"; the console shell leaves it out here.
         chat={<Conversation searchParams={searchParams} campaignParams={params} />}
         crew={[...agents.filter((agent) => agent === saved.orchestrator), ...agents.filter((agent) => agent !== saved.orchestrator)]
