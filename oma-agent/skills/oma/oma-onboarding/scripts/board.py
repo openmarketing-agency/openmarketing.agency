@@ -2,7 +2,7 @@
 """Run OMA onboarding as a Kanban card graph on the default profile, in stages.
 
 Usage (with the Hermes environment's Python):
-  board.py start <home> --url URL [--synthesis-model MODEL]
+  board.py start <home> (--url URL | --description-file F) [--synthesis-model MODEL]
   board.py confirm <home>                  add the deferred stage; campaigns will stay paused
   board.py competitors <home>            the user asked for competitor research: add that stage
   board.py ads <home>                    the user asked for ads: the brand's, and the researched competitors'
@@ -164,11 +164,34 @@ def _dump(path: Path, data: dict) -> None:
     temp.replace(path)
 
 
-def first_stage(url: str) -> list[Spec]:
-    """The first stage, which ``start`` creates; parents first."""
+DESCRIPTION_LIMIT = 2000
+
+
+def source_text(state: dict) -> str:
+    """What brand core starts from: the project link, or the user's own words when they gave no link."""
+    if state.get("url"):
+        return f"Source URL: {state['url']}"
+    description = " ".join(str(state.get("description") or "").split())
+    if not description:
+        return ""
+    return ("Source: the user gave no link, only this description of the business, in their own words:\n\n"
+            f"> {description}\n\n"
+            "Before the rows below, find the brand's own website and public profiles with `web_search`, using the "
+            "names, products and places the description mentions. Use the site you verify as the source URL for the "
+            "rows below. If the brand has no website, record `website` as `not_found`, work from the description and "
+            "the public profiles you verified, and list what only the user can confirm under open questions in "
+            "`knowledge-base.md`. Never invent a site, profile or fact the description and your sources don't state.")
+
+
+def _started(state: dict) -> bool:
+    return bool(state.get("url") or state.get("description"))
+
+
+def first_stage(source: str) -> list[Spec]:
+    """The first stage, which ``start`` creates; parents first. *source* is ``source_text`` of the saved state."""
     return [
         Spec("brand-core", "Brand: website, channels, integrations, docs", "brand-core", skills=("oma-brand",),
-             values={"url": url},
+             values={"source": source},
              user_summary="Research the brand's website, public channels, integrations, and documentation."),
         Spec("market", "Brand: market research", "market", ("brand-core",), ("oma-brand",),
              user_summary="Find out who buys the product, what prompts them to buy, and how the market is changing."),
@@ -258,7 +281,7 @@ def competitor_ads() -> list[Spec]:
 
 def requested(state: dict) -> list[Spec]:
     """Every card the requested stages call for, parents first."""
-    specs = first_stage(state.get("url", ""))
+    specs = first_stage(source_text(state))
     specs += revisions(int(state.get("revisions") or 0))
     specs += confirmed_stage(campaign_slots(state)) if state.get("confirmed_at") else []
     specs += competitor_research() if state.get("competitors_at") else []
@@ -343,24 +366,42 @@ def _create_all(graph: Graph, specs: list[Spec], existing: dict[str, dict]) -> N
             ids[spec.key] = create(graph, spec, ids)
 
 
-def start(graph: Graph, url: str) -> dict:
+def start(graph: Graph, url: str | None = None, description: str | None = None) -> dict:
+    """Start from the project link, or from the user's description of the business when they have no link."""
+    if description is not None:
+        description = description.strip()
+        if not description or len(description) > DESCRIPTION_LIMIT:
+            raise SystemExit(f"ERROR: describe the business in 1 to {DESCRIPTION_LIMIT} characters")
+    if bool(url) == bool(description):
+        raise SystemExit("ERROR: start takes either --url or --description-file")
+    key, value = ("url", url) if url else ("description", description)
     existing = _ours(graph)
     state = _load(graph.state_path)
-    if not state.get("url") and _first_done(existing):
+    if not _started(state) and _first_done(existing):
         state = _recover_review(graph)
-    if state.get("url", url) != url:
-        raise SystemExit("ERROR: this board already belongs to another onboarding URL")
+    if _started(state) and state.get(key) != value:
+        raise SystemExit("ERROR: this board already belongs to another onboarding link or description")
     graph.model = state.get("synthesis_model") or graph.model
-    _dump(graph.state_path, {**state, "url": url, **({"synthesis_model": graph.model} if graph.model else {})})
+    state = {**state, key: value, **({"synthesis_model": graph.model} if graph.model else {})}
+    _dump(graph.state_path, state)
     _run_hermes(graph, "kanban", "boards", "create", BOARD, "--name", "Onboarding",
                 "--description", "Brand research, strategy and campaign setup, one stage per card")
-    _create_all(graph, first_stage(url), existing)
+    _create_all(graph, first_stage(source_text(state)), existing)
     return {"board": BOARD, "cards": graph.created, "next": "waits for the user's confirmation (board.py confirm)"}
+
+
+def _read_description(path: Path | None) -> str | None:
+    if path is None:
+        return None
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SystemExit(f"ERROR: cannot read the description: {exc}") from None
 
 
 def _extend(graph: Graph, state: dict, existing: dict[str, dict], *flags: str) -> list[dict]:
     """Request later stages and return the newly created cards, including on a retry after partial creation."""
-    if not state.get("url"):
+    if not _started(state):
         raise SystemExit("ERROR: onboarding has not started; run board.py start first")
     now = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
     state = {**state, **{flag: state.get(flag) or now for flag in flags}}
@@ -409,7 +450,7 @@ def confirm(graph: Graph) -> dict:
     if not _first_done(existing):
         raise SystemExit("ERROR: wait for all first stage cards to finish before confirming")
     state = _load(graph.state_path)
-    if not state.get("url"):
+    if not _started(state):
         state = _recover_review(graph)
     if not _revisions_done(existing, state):
         raise SystemExit("ERROR: wait for the plan revision to finish before confirming")
@@ -426,7 +467,7 @@ def revise(graph: Graph, request_file: Path) -> dict:
     if not _first_done(existing):
         raise SystemExit("ERROR: wait for all first stage cards to finish before changing the plan")
     state = _load(graph.state_path)
-    if not state.get("url"):
+    if not _started(state):
         raise SystemExit("ERROR: onboarding has not started; run board.py start first")
     if state.get("confirmed_at"):
         raise SystemExit("ERROR: the plan is already confirmed; change the campaigns in OMA")
@@ -573,8 +614,7 @@ RESOLVERS = {"profile": _resolve_profile, "creatives": _resolve_creatives, "camp
 
 def brief(graph: Graph, key: str) -> str:
     """The instructions of card *key*, rendered from what the earlier cards saved."""
-    url = _load(graph.state_path).get("url", "")
-    every = first_stage(url) + confirmed_stage(MAX_CAMPAIGN_SLOTS) + competitor_research() + own_ads() + competitor_ads()
+    every = first_stage(source_text(_load(graph.state_path))) + confirmed_stage(MAX_CAMPAIGN_SLOTS) + competitor_research() + own_ads() + competitor_ads()
     spec = next((s for s in every if s.key == key), None)
     if spec is None:
         raise SystemExit(f"ERROR: no onboarding card has the key {key!r}")
@@ -940,7 +980,7 @@ def status(graph: Graph) -> dict:
     for item in cards:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
     state = _load(graph.state_path)
-    return {"board": BOARD, "url": state.get("url"), "counts": counts, "cards": cards,
+    return {"board": BOARD, "url": state.get("url"), "description": state.get("description"), "counts": counts, "cards": cards,
             "first_stage_created": all(key in existing for key in _first_keys(existing)),
             "stage": "confirmed" if state.get("confirmed_at") else "first",
             "requested": [name for name, flag in (("competitors", "competitors_at"), ("ads", "ads_at")) if state.get(flag)],
@@ -953,7 +993,8 @@ def status(graph: Graph) -> dict:
 
 # command -> (extra arguments, handler); ``brief`` prints Markdown, the rest JSON
 COMMANDS = {
-    "start": ((("--url", {"required": True}), ("--synthesis-model", {})), lambda graph, args: start(graph, args.url)),
+    "start": ((("--url", {}), ("--description-file", {"type": Path}), ("--synthesis-model", {})),
+              lambda graph, args: start(graph, args.url, _read_description(args.description_file))),
     "confirm": ((("--keep-paused", {"action": "store_true", "help": "Require paused setup (also the default)"}),),
                 lambda graph, args: confirm(graph)),
     "competitors": ((), lambda graph, args: competitors(graph)),

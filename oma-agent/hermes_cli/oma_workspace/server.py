@@ -3005,12 +3005,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         try:
             if self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "Onboarding requires a JSON request.")
-            request = self.read_update(4096)
+            request = self.read_update(16 * 1024)
             if self.path.endswith("/start"):
-                url = http_url(mapping(request).get("url"))
-                if not url or set(request) != {"url"}:
-                    raise WorkspaceError(422, "Enter a website or GitHub link to start onboarding.")
-                result = start_onboarding(home, url)
+                start = mapping(request)
+                result = start_onboarding(home, http_url(start.get("url")) if set(start) == {"url"} else None,
+                                          start.get("description") if set(start) == {"description"} else None)
             elif self.path.endswith("/changes"):
                 text = mapping(request).get("text")
                 if not isinstance(text, str) or set(request) != {"text"}:

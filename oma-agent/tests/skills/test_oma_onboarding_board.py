@@ -227,6 +227,28 @@ def test_start_builds_the_first_stage_and_waits_without_scheduling_anything(boar
 
 
 @pytest.mark.platforms("posix")
+def test_start_from_a_description_when_there_is_no_link(board):
+    """Someone without a website starts from their own words; brand core is told to find the site first."""
+    run, tasks, home = board.run, board.tasks, board.home
+    words = home / "description.txt"
+    words.write_text("  We bake {sourdough} in Patan and sell it on Instagram as @patanloaf.  ", encoding="utf-8")
+    json.loads(run("start", str(home), "--description-file", str(words), worker=False))
+    brand = tasks()["Brand: website, channels, integrations, docs"]["body"]
+    assert "We bake {sourdough} in Patan and sell it on Instagram as @patanloaf." in brand
+    assert "Source URL" not in brand and "web_search" in brand and "not_found" in brand
+    assert len(tasks()) == 5
+    status = json.loads(run("status", str(home), worker=False))
+    assert status["url"] is None and status["description"].startswith("We bake")
+
+    other = home / "other.txt"
+    other.write_text("A different business.", encoding="utf-8")
+    refused = board.cli("start", str(home), "--description-file", str(other), worker=False)
+    assert refused.returncode != 0 and "another onboarding" in (refused.stderr + refused.stdout)
+    json.loads(run("start", str(home), "--description-file", str(words), worker=False))
+    assert len(tasks()) == 5, "the same description starts the same board again"
+
+
+@pytest.mark.platforms("posix")
 def test_status_gives_the_saved_url_and_each_blocked_cards_own_reason(board):
     """A retry of ``start`` needs the saved URL, and a worker's block reason is not a dispatch failure."""
     run, home = board.run, board.home
@@ -287,6 +309,8 @@ def test_workspace_starts_a_real_board_and_confirms_only_after_research(tmp_path
     assert cards["playbook"]["status"] == "todo"
     assert request("/start", link) == started
     assert request("/start", {"url": "https://other.example/"}, status=409)["message"]
+    assert request("/start", {"description": "A bakery in Patan."}, status=409)["message"]
+    assert request("/start", {"url": "https://brand.example/", "description": "x"}, status=422)["message"]
     assert "isn’t ready" in request("/confirm", {}, status=409)["message"]
     assert request("/confirm", {"startCampaigns": "false"}, status=422)["message"]
 

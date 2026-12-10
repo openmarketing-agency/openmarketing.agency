@@ -1,6 +1,6 @@
 # Brand core research
 
-Source URL: {url}
+{source}
 
 Load `oma-brand` with `skill_view` and do these rows of its **Research and Output** table, in this order, to the depth the skill asks:
 

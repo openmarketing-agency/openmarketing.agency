@@ -29,6 +29,7 @@ CAMPAIGN_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 RESEARCH = ("brand-core", "market", "search-foundation", "creatives-own", "playbook")
 REVISION = re.compile(r"plan-revision-[1-9][0-9]{0,2}")
 REQUEST_LIMIT = 4000
+DESCRIPTION_LIMIT = 2000  # board.py's limit on a description given instead of a link
 
 
 def revision_keys(cards: list[dict]) -> tuple[str, ...]:
@@ -112,11 +113,26 @@ def _run(home: Path, action: str, *args: str) -> dict:
     return onboarding_progress(home)
 
 
-def start_onboarding(home: Path, url: str) -> dict:
-    saved_url = _state(home).get("url")
-    if saved_url and saved_url != url:
-        raise WorkspaceError(409, "Onboarding is already set up for another project link.")
-    return _run(home, "start", "--url", url)
+def start_onboarding(home: Path, url: str | None = None, description: str | None = None) -> dict:
+    """Start onboarding from the project link, or from the user's own description of the business."""
+    if not url and not isinstance(description, str):
+        raise WorkspaceError(422, "Enter a website or GitHub link, or describe your business, to start onboarding.")
+    state = _state(home)
+    asked = (url or None, description.strip() if isinstance(description, str) and not url else None)
+    if (state.get("url") or state.get("description")) and (state.get("url"), state.get("description")) != asked:
+        raise WorkspaceError(409, "Onboarding is already set up for another project link or description.")
+    if url:
+        return _run(home, "start", "--url", url)
+    text = description.strip() if isinstance(description, str) else ""
+    if not text or len(text) > DESCRIPTION_LIMIT:
+        raise WorkspaceError(422, f"Describe your business in 1 to {DESCRIPTION_LIMIT:,} characters.")
+    path = managed_path(home, "oma", "brand", ".onboarding-description.txt")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    try:
+        return _run(home, "start", "--description-file", str(path))
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def _plan_cards(home: Path) -> dict:
