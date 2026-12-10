@@ -350,14 +350,15 @@ export function createHostingSettingsControl(directory: string, {
       const provisioningUrl = expectedController(config);
       const status = { ...base, ...(transition ? { transition } : {}), ...(provisioningUrl ? { provisioningUrl } : {}),
         ...(base.applied && docker && activate && ownConnectorForExit(config, ownership) ? { canSwitchFromTunnel: true as const } : {}) };
-      if (mode === 'local' && connecting) return { ...status, connectorState: 'starting' };
-      if (mode !== 'tunnel' && !(mode === 'local' && ownership.connector?.mode === 'own' && ownership.connector.connectFirst)) {
+      // A connect-first edge may run beside any untunneled mode before the tunnel is applied.
+      if (mode !== 'tunnel' && connecting) return withPublicAccess({ ...status, connectorState: 'starting' }, source);
+      if (mode !== 'tunnel' && !(ownership.connector?.mode === 'own' && ownership.connector.connectFirst)) {
         return withPublicAccess(status, source);
       }
       if (!docker) return withPublicAccess(ownership.connector?.mode === 'own' ? { ...status, connectorState: 'unavailable' } : status,
         source, ownership.connector?.owner);
       const tunnel = await managedConnectorStatus(oma, docker);
-      if (mode === 'local') return { ...status, connectorState: tunnel.state === 'ready' ? 'degraded' : tunnel.state };
+      if (mode !== 'tunnel') return withPublicAccess({ ...status, connectorState: tunnel.state === 'ready' ? 'degraded' : tunnel.state }, source);
       return withPublicAccess({ ...status, ...(ownership.connector?.mode === 'own' && tunnel.origin ? { origin: tunnel.origin } : {}),
         connectorState: tunnel.state === 'connected' ? 'starting' : tunnel.state }, source, ownership.connector?.owner);
     },
@@ -408,13 +409,19 @@ export function createHostingSettingsControl(directory: string, {
         if (ownConnectorToDisable && (!docker || !activate || !applied(resolveNativeSettings(current, browser?.(), ownership.connector?.peer)))) {
           throw invalid('Switching away from this tunnel requires an applied configuration on the local OMA host.');
         }
-        if (input.mode === 'managed-tunnel' || input.mode === 'tunnel') {
+        if (input.mode === 'managed-tunnel') {
           if ((current.ingress?.mode ?? 'local') !== 'local' || running.ingress?.listeners.bind_address !== '127.0.0.1'
-            || !isLocalOrigin(hostingOrigin(running.console.OMA_APP_URL))) throw invalid('Apply Private only hosting before setting up a tunnel.');
+            || !isLocalOrigin(hostingOrigin(running.console.OMA_APP_URL))) throw invalid('Apply Private only hosting before setting up a managed tunnel.');
+        }
+        if (input.mode === 'tunnel') {
+          // The connect-first edge has no origin, so any applied untunneled mode can switch directly.
+          if (current.ingress?.mode === 'tunnel' || running.ingress?.tunnel || running.platformManaged) {
+            throw invalid('Switch away from the current tunnel before setting up another.');
+          }
         }
         if (input.action === 'connect') {
           if (!input.connectorToken || !docker || !applied(resolveNativeSettings(current, browser?.()))) {
-            throw invalid('Connecting requires the installed local Docker host and applied Private only hosting.');
+            throw invalid('Connecting requires the installed local Docker host and applied hosting settings.');
           }
           if (!await hasOwner()) throw invalid('Create the first Console owner privately before connecting a tunnel.');
           connecting = true;
@@ -423,7 +430,7 @@ export function createHostingSettingsControl(directory: string, {
             if (error instanceof ConnectorOwnershipConflict) throw new AppBridgeError('consoleDomainOverride', error.message);
             throw invalid('Could not verify the Cloudflare edge connection. Check the connector token and outbound connectivity, then retry.');
           } finally { connecting = false; }
-          return { ...statusOf('local', running, false, true), connectorState: 'connected', appDomains: [], dnsRequired: false };
+          return { ...statusOf(current.ingress?.mode ?? 'local', running, false, true), connectorState: 'connected', appDomains: [], dnsRequired: false };
         }
         if (input.mode === 'managed-tunnel') {
           const { provisioningUrl, installationId, enrollmentToken } = input;

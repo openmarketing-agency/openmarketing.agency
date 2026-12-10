@@ -42,7 +42,7 @@ export type HostingStatus = z.infer<typeof statusSchema>;
 const changeSchema = statusSchema.extend({
   mode: hostingInputMode, appDomains: z.array(z.string()), dnsRequired: z.boolean(), stopsOwnConnector: z.literal(true).optional(),
 });
-const connectorChangeSchema = changeSchema.extend({ mode: z.literal("local"), managed: z.literal(false) });
+const connectorChangeSchema = changeSchema.extend({ mode: statusSchema.shape.mode.exclude(["tunnel", "managed-tunnel"]), managed: z.literal(false) });
 type HostingChange = z.infer<typeof changeSchema>;
 type StandardInputs = Pick<HostingStatus, "acmeEmail" | "bindAddress" | "httpPort" | "trustedProxyIps"> & {
   mode: "local" | "direct" | "external";
@@ -72,7 +72,7 @@ const connectFailure = "Could not connect the Cloudflare connector on the OMA ho
 const errorSchema = z.object({ error: z.string().min(1) });
 const connectorOwnershipConflict = z.object({ code: z.literal("CONNECTOR_OWNERSHIP_CONFLICT") });
 class HostingConnectorConflict extends Error {
-  constructor() { super("An existing Docker tunnel resource belongs to a different connector. The Console is still private. Ask your host operator to review the old tunnel resources before retrying."); }
+  constructor() { super("An existing Docker tunnel resource belongs to a different connector. Hosting has not changed. Ask your host operator to review the old tunnel resources before retrying."); }
 }
 
 export function requestHosting(update?: ConfirmPublicAccessRequest, signal?: AbortSignal): Promise<HostingStatus>;
@@ -246,8 +246,9 @@ function PublicDnsGuide({ mode, consoleUrl }: { mode: "direct" | "external"; con
   </div>;
 }
 
+/** Connect-first progress while an untunneled mode is still applied. */
 function privateConnectorStage(status: HostingStatus) {
-  if (status.mode !== "local" || status.managed) return;
+  if (status.mode === "tunnel" || status.mode === "managed-tunnel" || status.managed) return;
   if (status.connectorState === "connected" && status.applied) return "connected";
   if (status.connectorState === "starting") return "starting";
   if (status.connectorState === "degraded" || status.connectorState === "unavailable") return "retry";
@@ -272,7 +273,8 @@ function checksPublicAccessAutomatically(status: HostingStatus) {
 function HostingStatusView({ status }: { status: HostingStatus }) {
   const { applied, consoleUrl, mode, transition, publicAccess } = status;
   const privateManaged = isPrivateManaged(status);
-  const connector = privateConnectorStage(status);
+  // Public modes keep their own status headline; the connector shows in its own row.
+  const connector = mode === "local" ? privateConnectorStage(status) : undefined;
   const controllerState = mode === "managed-tunnel" && isPublicAccessRecorded(status) &&
     (transition?.state === "pending" || transition?.state === "failed") ? transition.state : undefined;
   const label = connector === "connected" ? "Cloudflare connector connected" :
@@ -479,7 +481,8 @@ export function HostingPlanReview({ result, managedSetup, onApply, onEdit }: {
 function focusHeading(node: HTMLHeadingElement | null) { node?.focus(); }
 
 function editableMode(next: HostingStatus, keepTunnel = false): HostingStatus["mode"] {
-  if (next.mode === "local" && next.applied && !next.managed && (keepTunnel || privateConnectorStage(next))) return "tunnel";
+  if (next.mode !== "tunnel" && next.mode !== "managed-tunnel" && next.applied && !next.managed &&
+    (keepTunnel || privateConnectorStage(next))) return "tunnel";
   return next.mode === "tunnel" ? "local" : next.mode;
 }
 
@@ -534,7 +537,11 @@ export function HostingEditor({ initial, children }: { initial: HostingStatus; c
   const tunnelLocked = status.mode === "tunnel" && status.connectorState !== "disabled" && !(status.applied && status.canSwitchFromTunnel);
   const readOnly = editingDisabled || status.managed || status.mode === "managed-tunnel" || tunnelLocked;
   const editableModes: HostingInputMode[] = ["local", "direct", "external"];
-  if (status.mode === "local" && status.applied) editableModes.push("tunnel", "managed-tunnel");
+  // A tunnel can replace any applied untunneled mode; a hosting controller only enrolls a private installation.
+  const tunnelBlocked = status.mode === "tunnel" ? "current" : !status.applied ? "pending" : undefined;
+  const managedBlocked = status.mode === "managed-tunnel" ? "current" : status.mode !== "local" ? "private" : !status.applied ? "pending" : undefined;
+  if (!tunnelBlocked) editableModes.push("tunnel");
+  if (!managedBlocked) editableModes.push("managed-tunnel");
   const connector = privateConnectorStage(status);
   const needsConnect = mode === "tunnel" && connector !== "connected";
   const canPreview = !needsConnect && mode !== "public-http" && (mode !== "managed-tunnel" || !!httpsOrigin(status.provisioningUrl));
@@ -688,11 +695,14 @@ export function HostingEditor({ initial, children }: { initial: HostingStatus; c
       <HostingSteps current="choose" />
       <div id="hosting-mode" role="radiogroup" aria-label="Hosting mode" className="ds-options">
         {status.mode === "public-http" && <ModeOption mode="public-http" checked disabled current />}
-        {editableModes.map((value) => <ModeOption key={value} mode={value} checked={mode === value} disabled={!!busy}
-          onPick={() => { setMode(value); setError(undefined); }} />)}
+        {(["local", "direct", "external", "tunnel", "managed-tunnel"] as const).map((value) => editableModes.includes(value)
+          ? <ModeOption key={value} mode={value} checked={mode === value} disabled={!!busy}
+            onPick={() => { setMode(value); setError(undefined); }} />
+          : <ModeOption key={value} mode={value} checked={false} disabled current={status.mode === value} />)}
       </div>
-      {status.mode !== "local" ? <p className="ds-note">Switch to Private only before setting up a tunnel.</p> :
-        !status.applied && <p className="ds-note">Wait for private hosting to be applied before setting up a tunnel.</p>}
+      {tunnelBlocked === "pending" ? <p className="ds-note">Wait for the current hosting to be applied before setting up a tunnel.</p> :
+        managedBlocked === "private" ? <p className="ds-note">Managed tunnel enrolls only a Private only installation. Switch to Private only first to use a hosting controller.</p> :
+        managedBlocked === "pending" && <p className="ds-note">Wait for private hosting to be applied before setting up a managed tunnel.</p>}
       <div><Cushion type="button" tone="navy" size="control" disabled={!!busy || mode === "public-http"}
         onClick={() => setStep("configure")}>Continue</Cushion></div>
       {help}

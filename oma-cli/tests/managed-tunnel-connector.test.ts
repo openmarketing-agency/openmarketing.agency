@@ -91,6 +91,37 @@ test('Hosting connects to the edge before publishing an origin or changing priva
   expect(await control().status()).toMatchObject(privateConnected);
 }));
 
+test('a tunnel connects beside applied Direct HTTPS without changing it, then plans the switch directly', () => fixture(async f => {
+  const { oma, docker } = f;
+  const edge = await enrolledFixture(f);
+  const dir = dirname(oma), config = join(oma, 'config.yaml');
+  const original = serializeOperatorConfig({ console: { url: 'https://direct.example.test' },
+    ingress: { mode: 'direct', acmeEmail: 'ops@example.test' } });
+  await writeFile(config, original, { mode: 0o600 });
+  const control = () => createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir), docker, hasOwner: () => true });
+  edge.readyAfter(1);
+  const connected = { mode: 'direct', applied: true, connectorState: 'connected', consoleUrl: 'https://direct.example.test' };
+  expect(await control().change({ mode: 'tunnel', action: 'connect', connectorToken: fixtureToken })).toMatchObject(connected);
+  expect(await control().status()).toMatchObject(connected);
+  expect(await readFile(config, 'utf8')).toBe(original);
+  expect(existsSync(edge.routeFile)).toBe(false);
+  // The connect-first edge survives a stack restart while Direct HTTPS stays applied.
+  await startManagedConnector(oma, docker, nativeDeploymentSettings(dir));
+  expect(readManagedConnectorState(oma)).toMatchObject({ mode: 'own', activation: 'connected', connectFirst: true });
+  await expect(control().change({ mode: 'tunnel', action: 'plan', consoleUrl: 'https://console.example.test' }))
+    .resolves.toMatchObject({ mode: 'tunnel', applied: false, origin: 'http://oma-tunnel-origin:8093' });
+  expect(await readFile(config, 'utf8')).toBe(original);
+}));
+
+test('a staged own tunnel stops quietly when a rollback restores Direct HTTPS', () => fixture(async f => {
+  const { oma, docker } = f;
+  await enrolledFixture(f);
+  await stageOwnTunnel(dirname(oma), { consoleUrl: 'https://console.example.test', connectorToken: fixtureToken }, { docker });
+  await startManagedConnector(oma, docker, resolveNativeSettings({ console: { url: 'https://direct.example.test' },
+    ingress: { mode: 'direct', acmeEmail: 'ops@example.test' } }));
+  expect(readManagedConnectorState(oma)).toMatchObject({ mode: 'own', enabled: false });
+}));
+
 test('a lost connect response is recoverable on the real private bridge without creating a public route', () => fixture(async f => {
   const { oma, docker } = f;
   const edge = await enrolledFixture(f);
