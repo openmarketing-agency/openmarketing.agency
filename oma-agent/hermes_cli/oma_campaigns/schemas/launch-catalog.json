@@ -24,7 +24,7 @@
       "person_steps": ["Connect Product Hunt once"],
       "copy": {
         "tagline": "1-60 characters",
-        "description": "1-260 characters",
+        "description": "6-500 characters",
         "first_comment": "The maker's first comment, plain text or simple HTML, up to 20000 characters",
         "pricing": "free, free_options or payment_required",
         "topics": "1-3 topic names, resolved to Product Hunt topic IDs",
