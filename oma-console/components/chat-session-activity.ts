@@ -52,8 +52,8 @@ export function useChatSessionActivity(thread: string | undefined, campaign: str
 }
 
 type Child = Extract<AgentActivityUpdate, { phase: "delegation" }>["child"];
-type Reply = Extract<AgentActivityUpdate, { phase: "update" | "writing" }>;
-type Updates = { handle: string; updates: Reply[]; children: Child[]; tools: ChatToolCall[]; reasoning: boolean };
+type Reply = Extract<AgentActivityUpdate, { phase: "update" | "writing" }> & { key: number };
+type Updates = { handle: string; updates: Reply[]; children: Child[]; tools: ChatToolCall[]; reasoning: boolean; nextKey: number };
 
 export function useChatRunEvents(handle: string | null | undefined) {
   const [feed, setFeed] = useState<Updates>();
@@ -71,7 +71,7 @@ export function useChatRunEvents(handle: string | null | undefined) {
         lastSequence = event.seq;
       }
       setFeed((previous) => {
-        const current = previous?.handle === run ? previous : { handle: run, updates: [], children: [], tools: [], reasoning: false };
+        const current = previous?.handle === run ? previous : { handle: run, updates: [], children: [], tools: [], reasoning: false, nextKey: 0 };
         if (event.phase === "delegation") {
           const same = current.children.find(({ id }) => id === event.child.id);
           const child = { ...same, ...event.child };
@@ -85,8 +85,11 @@ export function useChatRunEvents(handle: string | null | undefined) {
         }
         const last = current.updates.at(-1);
         if (last?.phase === event.phase && last.message === event.message) return current;
-        const earlier = last?.phase === "writing" ? current.updates.slice(0, -1) : current.updates;
-        return { ...current, updates: [...earlier.slice(-19), event] };
+        // A finished draft keeps its key, so guidance anchored to the draft stays below it.
+        const draft = last?.phase === "writing" ? last : undefined;
+        const earlier = draft ? current.updates.slice(0, -1) : current.updates;
+        const key = draft?.key ?? current.nextKey;
+        return { ...current, nextKey: draft ? current.nextKey : key + 1, updates: [...earlier.slice(-19), { ...event, key }] };
       });
     };
     return () => stream.close();
