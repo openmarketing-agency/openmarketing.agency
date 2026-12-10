@@ -530,6 +530,9 @@ def test_captcha_directories_are_tried_first_and_wait_for_the_end_only_after_fai
     for card in (publications._web_listing_body("a" * 32, 1), publications._web_launch_body("a" * 32, 1, "peerlist")):
         assert publications.CAMOFOX_BROWSER_GUIDANCE in card and "CAPSOLVER_SOLVE_CLOUDFLARE_TURNSTILE" in card
         assert "click its checkbox in Camofox" in card
+        # Clearing it is part of the job: a fresh tab and a later second round come before any person or skip.
+        assert "not a reason to stop" in card and "new Camofox tab" in card
+        assert card.index("Retrying the CAPTCHA on") < card.index("Only when the second round fails")
     claim = publications.claim_publication(home, "demo", PUBLISHER, publication_id, 1)
     publications.finish_publication(home, "demo", PUBLISHER, publication_id, 1, claim["claim_token"], {
         "error": "Tracxn needs a person for its CAPTCHA: reCAPTCHA", "next_step": "captcha_only"})
