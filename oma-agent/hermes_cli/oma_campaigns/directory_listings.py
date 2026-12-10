@@ -123,6 +123,30 @@ def _public(attempt: dict) -> dict:
     return {key: attempt[key] for key in keys if attempt.get(key) is not None}
 
 
+def _release_refused(home: Path, platform: str, product_key: str) -> bool:
+    """Free a product's reservation held by an attempt the board refused for its copy before booking anything.
+
+    That publication failed and can't be edited, so a corrected draft is a new publication; without this its own
+    earlier refusal would read as "already sent". Anything the board may hold (an ID or a page) keeps the slot.
+    """
+    held = ledger.holder(home, platform, product_key)
+    if held is None or held["state"] != "blocked" or held.get("provider_id") or held.get("listing_url"):
+        return False
+    try:
+        directory, _config = publications._campaign(home, held["campaign_id"])
+        with connect_campaign_data(directory) as conn:
+            row = publications._row(conn, held["publication_id"])
+    except (OSError, ValueError):
+        return False
+    try:
+        result = json.loads(row["result"] or "{}")
+    except ValueError:
+        result = {}
+    if row["status"] != "failed" or not isinstance(result, dict) or result.get("next_step") != "revise":
+        return False
+    return ledger.release_blocked(home, held["publication_id"])
+
+
 def start_submission(home: Path, campaign_id: str, agent_id: str, publication_id: str, revision: int,
                      *, provider=None, now: int | None = None) -> dict:
     """Reserve approved work from the assigned publisher task without sending yet."""
@@ -147,12 +171,16 @@ def start_submission(home: Path, campaign_id: str, agent_id: str, publication_id
     provider = _provider(home, platform) if provider is None else provider
     connected = provider.mailbox(mailbox)
     claim = publications.claim_publication(home, campaign_id, agent_id, publication_id, revision, directory_listing=True)
+    reservation = {"campaign_id": campaign_id, "publication_id": publication_id, "revision": revision, "product_url": url,
+                   "product_key": host, "mailbox": mailbox, "claim_token": claim["claim_token"],
+                   "connected_account_id": connected, "now": int(time()) if now is None else now, "platform": platform}
     try:
-        attempt = ledger.reserve(
-            home, campaign_id=campaign_id, publication_id=publication_id, revision=revision, product_url=url,
-            product_key=host, mailbox=mailbox, claim_token=claim["claim_token"], connected_account_id=connected,
-            now=int(time()) if now is None else now, platform=platform,
-        )
+        try:
+            attempt = ledger.reserve(home, **reservation)
+        except ledger.DirectoryConflict:
+            if not _release_refused(home, platform, host):
+                raise
+            attempt = ledger.reserve(home, **reservation)
     except ledger.DirectoryConflict:
         attempt = ledger.get(home, publication_id, campaign_id=campaign_id)
         if attempt is None:

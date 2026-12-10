@@ -216,6 +216,17 @@ def release_blocked(home: Path, publication_id: str) -> bool:
         return conn.execute("DELETE FROM attempts WHERE publication_id = ? AND state = 'blocked'",
                             (publication_id,)).rowcount > 0
 
+
+def holder(home: Path, platform: str, product_key: str) -> dict | None:
+    """The attempt that holds a product's one reservation on a directory or launch board."""
+    with _connect(home) as conn:
+        if conn is None:
+            return None
+        row = conn.execute("SELECT publication_id FROM attempts WHERE platform = ? AND product_key = ?",
+                           (platform, product_key)).fetchone()
+        return _row(conn, row["publication_id"]) if row else None
+
+
 def get(home: Path, publication_id: str, *, campaign_id: str | None = None) -> dict | None:
     """Read one internal attempt. Callers must exclude private columns from output."""
     with _connect(home) as conn:

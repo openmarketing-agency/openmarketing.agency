@@ -245,6 +245,30 @@ def test_a_launch_is_never_sent_twice_for_the_same_product(launch_campaign):
     assert record["state"] == "already launched"
 
 
+def test_a_launch_the_board_refused_for_its_copy_frees_the_board_for_the_corrected_draft(launch_campaign):
+    home, _ = launch_campaign
+    first, _ = _approve(home, _launch())
+    board = LaunchBoard()
+
+    def refuse(url, email, name, description, *, key=None):
+        raise DirectoryProviderError("TinyLaunch has no category named 'Medtech'. Revise the launch.",
+                                     needs_action=True, next_step="revise")
+
+    board.submit = refuse
+    directory_listings.start_submission(home, "demo", PUBLISHER, first, 1, provider=board, now=100)
+    _tick(home, board, 100)
+    assert publications.get_publication(home, "demo", PUBLISHER, first)["status"] == "failed"
+    # The failed draft can't be edited, so the fix is a new draft; the refusal must not read as "already sent".
+    second, _ = _approve(home, _launch())
+    board = LaunchBoard()
+    directory_listings.start_submission(home, "demo", PUBLISHER, second, 1, provider=board, now=200)
+    _tick(home, board, 200)
+    assert board.submissions and directory_ledger.get(home, first) is None
+    # A launch the board may hold (it returned an ID) keeps the board, so the product is never sent twice.
+    assert directory_ledger.get(home, second)["provider_id"] == "41"
+    assert not directory_listings._release_refused(home, "tinylaunch", "demo.example")
+
+
 # TinyLaunch --------------------------------------------------------------------------------------
 
 
