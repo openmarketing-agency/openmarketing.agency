@@ -91,7 +91,7 @@ async function setupRunState(userId: string): Promise<SetupRun> {
 export function onboardingSite(userId: string) {
   const setup = readProjectSetup(userId)?.setup;
   const link = setup?.status === "done" ? setup.websiteUrl ?? setup.githubUrl : null;
-  return !link && setup?.status === "done" && setup.description ? "your business" : siteLabel(link);
+  return !link && setup?.status === "done" && (setup.description || setup.files?.length) ? "your business" : siteLabel(link);
 }
 
 /** The progress, with the workspace records it was read from for screens that show them. */

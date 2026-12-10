@@ -9,8 +9,8 @@ import { requireUser } from "@/lib/dal";
 import { AgentChatError, answerAgentPrompt } from "@/lib/server/agent-chat";
 import { requireAgentSetup } from "@/lib/server/agent-setup";
 import {
-  describesProject, readProjectSetup, retrySavedProjectSetup, sendProjectSetup, skipSavedProjectSetup, splitProjectLink,
-  validateProjectDescription, validateProjectLinks,
+  describesProject, filesOnlySetup, readProjectFiles, readProjectSetup, retrySavedProjectSetup, sendProjectSetup,
+  skipSavedProjectSetup, splitProjectLink, validateProjectDescription, validateProjectLinks, type ProjectSetupAnswers,
 } from "@/lib/server/project-setup";
 
 export type ProjectSetupFormState = { error?: string; message?: string; saved?: boolean };
@@ -23,7 +23,7 @@ function goToWorkspace(showProgress = false): never {
 
 /** One message for the single field, written for the way it was filled in. */
 function linkError(value: unknown, errors: { websiteUrl?: string; githubUrl?: string }) {
-  if (typeof value !== "string" || !value.trim()) return "Add your website or GitHub link, or a few words about your business.";
+  if (typeof value !== "string" || !value.trim()) return "Add your website or GitHub link, a few words about your business, or files.";
   if (errors.githubUrl) return "Use a GitHub repository link, such as github.com/owner/project.";
   return "That doesn’t look like a web address. Try yourbrand.com, or describe your business in a sentence.";
 }
@@ -35,13 +35,24 @@ export async function submitProjectSetup(
   const user = await requireUser();
   requireAgentSetup(user.id);
   const value = form.get("projectUrl");
-  // No link: the business described in the user's own words starts onboarding instead.
+  const attached = readProjectFiles(form.get("files"));
+  if (!attached.ok) return { error: attached.error };
+  const { files } = attached;
+  // No link: the business described in the user's own words, or the files alone, start onboarding instead.
   const described = describesProject(value) ? validateProjectDescription(value) : undefined;
   if (described && !described.ok) return { error: described.error };
-  const result = described ?? validateProjectLinks(splitProjectLink(value));
-  if (!result.ok) return { error: linkError(value, result.errors) };
+  const filesOnly = files.length > 0 && (typeof value !== "string" || !value.trim());
+  let setup: ProjectSetupAnswers;
+  if (filesOnly) setup = filesOnlySetup(files);
+  else if (described) setup = described.setup;
+  else {
+    const links = validateProjectLinks(splitProjectLink(value));
+    if (!links.ok) return { error: linkError(value, links.errors) };
+    setup = links.setup;
+  }
+  if (files.length) setup = { ...setup, files };
   try {
-    const delivery = await sendProjectSetup(user.id, result.setup);
+    const delivery = await sendProjectSetup(user.id, setup);
     if (!delivery.ok) {
       revalidatePath("/onboarding");
       return { saved: true, message: delivery.error };

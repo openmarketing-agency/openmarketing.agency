@@ -65,9 +65,10 @@ function projectChat(userId: string, campaignId?: string) {
   const project = readProjectSetup(userId);
   if (project?.setup.status !== "done" || !project.delivery?.runHandle || !project.delivery.sessionId) return;
   const { sessionId, runHandle } = project.delivery;
-  const { websiteUrl, githubUrl, description } = project.setup;
+  const { websiteUrl, githubUrl, description, files } = project.setup;
   const links = [websiteUrl && `Website: ${websiteUrl}`, githubUrl && `GitHub: ${githubUrl}`,
-    !websiteUrl && !githubUrl && description].filter(Boolean).join("\n");
+    !websiteUrl && !githubUrl && description, files?.length && `Files: ${files.map(({ name }) => name).join(", ")}`]
+    .filter(Boolean).join("\n");
   return { sessionId, runHandle, links };
 }
 

@@ -13,8 +13,8 @@ import { startAgentRun } from "../lib/server/agent-chat";
 import { readDashboardAgentActivity } from "../lib/server/agent-activity";
 import { beginOnboarding, readOnboarding, resetOnboarding, skipOnboarding } from "../lib/server/onboarding";
 import {
-  describesProject, isProjectSetupComplete, readProjectSetup, retrySavedProjectSetup, sendProjectSetup, skipSavedProjectSetup,
-  splitProjectLink, validateProjectDescription, validateProjectLinks,
+  describesProject, filesOnlySetup, isProjectSetupComplete, readProjectFiles, readProjectSetup, retrySavedProjectSetup,
+  sendProjectSetup, skipSavedProjectSetup, splitProjectLink, validateProjectDescription, validateProjectLinks,
 } from "../lib/server/project-setup";
 
 const folder = mkdtempSync(join(tmpdir(), "oma-project-setup-"));
@@ -23,14 +23,16 @@ process.env.OMA_AGENT_URL = "http://vm:8642";
 process.env.OMA_AGENT_API_KEY = "fixture-agent-key";
 const db = getDb();
 
-const requests: { path: string | undefined; method: string | undefined; url: string; description?: string; saved: boolean }[] = [];
+const requests: {
+  path: string | undefined; method: string | undefined; url: string; description?: string; files?: string[]; saved: boolean;
+}[] = [];
 let responseStatus = 200;
 const server = createServer(async (request, response) => {
   const parts: Buffer[] = [];
   for await (const part of request) parts.push(part);
-  const { url, description } = JSON.parse(Buffer.concat(parts).toString());
+  const { url, description, files } = JSON.parse(Buffer.concat(parts).toString());
   requests.push({
-    path: request.url, method: request.method, url, ...(description !== undefined && { description }),
+    path: request.url, method: request.method, url, ...(description !== undefined && { description }), ...(files && { files }),
     saved: Boolean(db.prepare("SELECT 1 FROM users WHERE json_extract(onboarding_state, '$.delivery.turnId') IS NOT NULL").get()),
   });
   response.writeHead(responseStatus, { "Content-Type": "application/json" });
@@ -162,6 +164,30 @@ test("a business without a link starts its board from a description", async () =
   assert.equal(saved?.status === "done" && saved.description,
     "We bake sourdough in Patan and\nsell it on Instagram.", "saved, so a retry sends the same words");
   assert.equal(isProjectSetupComplete(readProjectSetup("words")), true);
+});
+
+test("files given at onboarding start a board alone or go along with a link", async () => {
+  const deck = { id: "0123456789abcdef", name: "deck.pdf", size: 2048, type: "application/pdf" };
+  const logo = { id: "fedcba9876543210", name: "logo.png", size: 512, type: "image/png" };
+  assert.deepEqual(readProjectFiles(null), { ok: true, files: [] });
+  assert.deepEqual(readProjectFiles(JSON.stringify([deck, logo])), { ok: true, files: [deck, logo] });
+  for (const bad of ["not json", JSON.stringify([deck, deck]), JSON.stringify([{ ...deck, id: "../../etc" }]),
+    JSON.stringify(Array.from({ length: 11 }, (_, index) => ({ ...deck, id: index.toString(16).padStart(16, "0") })))]) {
+    assert.equal(readProjectFiles(bad).ok, false, bad.slice(0, 40));
+  }
+  const owner = db.prepare("INSERT INTO users (id, email, hashed_password) VALUES (?, 'files@example.test', 'fixture-hash')");
+  owner.run("files");
+  assert.deepEqual(await sendProjectSetup("files", filesOnlySetup([deck, logo])), { ok: true });
+  const saved = readProjectSetup("files")?.setup;
+  assert.deepEqual(saved?.status === "done" && saved.files, [deck, logo], "saved, so a retry sends the same files");
+  db.exec("DELETE FROM users");
+  owner.run("both");
+  assert.deepEqual(await sendProjectSetup("both", { status: "done", websiteUrl: "https://example.com/", githubUrl: null, files: [deck] }),
+    { ok: true });
+  assert.deepEqual(requests.map(({ url, description, files }) => ({ url, description, files })), [
+    { url: undefined, description: undefined, files: [deck.id, logo.id] },
+    { url: "https://example.com/", description: undefined, files: [deck.id] },
+  ], "the agent gets the upload ids, never names or paths from the browser");
 });
 
 test("skipping setup creates no board", async () => {

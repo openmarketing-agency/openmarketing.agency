@@ -88,6 +88,52 @@
 .flow-start-hint strong { color: var(--ds-ink); }
 .flow-start-error { margin: 0; color: var(--negative); font-size: 14px; font-weight: 600; }
 .flow-start-key { display: inline-flex; align-items: center; gap: 8px; }
+
+/* Files about the business: a paperclip beside the arrow, and a chip per file under the field. */
+.flow-attach {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ds-muted);
+  cursor: pointer;
+}
+.flow-attach:hover:not(:disabled) { background: rgba(10, 37, 48, 0.07); color: var(--ds-ink); }
+.flow-attach:disabled { cursor: default; opacity: 0.4; }
+.flow-files { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; margin: 12px 0 0; padding: 0; list-style: none; }
+.flow-files li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 6px 5px 10px;
+  border-radius: 10px;
+  background: var(--ds-well);
+  box-shadow: var(--harbor-well-shadow);
+  color: var(--ds-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.flow-files li > span { overflow: hidden; max-width: 26ch; text-overflow: ellipsis; white-space: nowrap; }
+.flow-files em { color: var(--ds-muted); font-size: 12px; font-style: normal; }
+.flow-files li[data-status="failed"] em { color: var(--negative); }
+.flow-files button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ds-muted);
+  cursor: pointer;
+}
+.flow-files button:hover { background: rgba(10, 37, 48, 0.08); color: var(--ds-ink); }
 .flow-skip { margin-top: 24px; }
 
 /* Positioned against the scene, not the form, so it can sail across the whole sea. */

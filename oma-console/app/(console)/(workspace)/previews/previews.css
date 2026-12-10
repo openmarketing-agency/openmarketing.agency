@@ -65,3 +65,22 @@
 /* Edit and delete controls under an asset's title. */
 .asset-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
 .asset-controls .ds-problem { flex-basis: 100%; margin: 4px 0 0; }
+
+/* A file given at onboarding: its card opens the file, a corner button downloads it. */
+.previews-upload { position: relative; }
+.previews-upload .previews-card { padding-right: 54px; }
+.previews-thumb { flex: none; width: 46px; height: 46px; border-radius: 12px; object-fit: cover; background: var(--ds-well); }
+.previews-download {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--ds-muted);
+  transform: translateY(-50%);
+}
+.previews-download:hover { background: var(--ds-well); color: var(--ds-ink); }
+.previews-download:focus-visible { outline: 2px solid var(--ds-link); outline-offset: 2px; }

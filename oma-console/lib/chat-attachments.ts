@@ -14,6 +14,22 @@ export interface ChatAttachment {
   size: number;
   /** Where the agent workspace saved it. */
   path: string;
+  /** The upload's id, which onboarding sends to the agent in place of the path. */
+  id?: string;
+}
+
+/** Uploads one file to a Console route that saves it in the agent workspace (`/api/chat/files`, `/api/onboarding/files`). */
+export async function uploadAttachment(file: File, route: string): Promise<ChatAttachment> {
+  const body = new FormData();
+  body.set("file", file);
+  const response = await fetch(route, { method: "POST", body });
+  const result: unknown = await response.json().catch(() => null);
+  const data = result && typeof result === "object" ? result as Record<string, unknown> : {};
+  if (!response.ok || typeof data.path !== "string") {
+    throw new Error(typeof data.error === "string" ? data.error : "Couldn’t attach this file. Try again.");
+  }
+  return { path: data.path, name: String(data.name ?? file.name), size: Number(data.size ?? file.size),
+    type: String(data.type ?? file.type), ...(typeof data.id === "string" && { id: data.id }) };
 }
 
 const heading = "[Attached files: open each with read_file, or vision_analyze for images]";

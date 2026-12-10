@@ -1,4 +1,7 @@
-/** Saves the project link, or a description when there is no link, and tracks its delivery to oma-agent. */
+/**
+ * Saves what onboarding starts from (the project link, or a description when there is no link, and any files the user
+ * gave) and tracks its delivery to oma-agent.
+ */
 
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -7,10 +10,19 @@ import { getDb } from "@/lib/db";
 import { AgentChatError, getAgentRunProgress } from "./agent-chat";
 import { workspaceRequest, WorkspaceRequestError } from "./agent-workspace";
 
+/** The agent's limit on files given at onboarding (`MAX_FILES`). */
+export const maxProjectFiles = 10;
+export const projectFile = z.object({
+  id: z.string().regex(/^[a-f0-9]{16}$/), name: z.string().min(1).max(200), size: z.number().int().positive(),
+  type: z.string().max(120),
+});
+export type ProjectFile = z.infer<typeof projectFile>;
 const projectLinks = z.object({
   websiteUrl: z.string().nullable(), githubUrl: z.string().nullable(),
   /** The user's own words about the business, when they gave no link. */
   description: z.string().nullable().optional(),
+  /** Files the user uploaded to the agent workspace about the business. */
+  files: z.array(projectFile).max(maxProjectFiles).optional(),
 });
 const setupSchema = z.discriminatedUnion("status", [
   projectLinks.extend({ status: z.literal("done") }),
@@ -28,6 +40,7 @@ const envelopeSchema = z.object({
 
 export type ProjectLinks = z.infer<typeof projectLinks>;
 type CompletedAnswers = Extract<z.infer<typeof setupSchema>, { status: "done" }>;
+export type ProjectSetupAnswers = CompletedAnswers;
 export type ProjectSetupEnvelope = z.infer<typeof envelopeSchema>;
 export const projectSetupIntro = "The user submitted these project setup questions and answers.";
 
@@ -84,8 +97,10 @@ export async function sendProjectSetup(userId: string, answers: CompletedAnswers
 async function deliverBoard(userId: string, setup: CompletedAnswers, turnId: string):
   Promise<{ ok: true } | { ok: false; error: string }> {
   const url = setup.websiteUrl ?? setup.githubUrl;
-  const start = url ? { url } : setup.description ? { description: setup.description } : null;
-  if (!start) return { ok: false, error: "Add your project link or describe your business before starting setup." };
+  const files = setup.files?.length ? { files: setup.files.map(({ id }) => id) } : {};
+  const start = url ? { url, ...files } : setup.description ? { description: setup.description, ...files }
+    : setup.files?.length ? files : null;
+  if (!start) return { ok: false, error: "Add your project link, describe your business or attach files before starting setup." };
   try {
     const board = z.object({ state: z.literal("ready") }).safeParse(
       await workspaceRequest("/workspace/onboarding/start", start, "POST"),
@@ -93,7 +108,7 @@ async function deliverBoard(userId: string, setup: CompletedAnswers, turnId: str
     if (!board.success) return { ok: false, error: "Your link is saved. oma-agent returned an invalid onboarding board." };
   } catch (error) {
     if (!(error instanceof WorkspaceRequestError)) throw error;
-    return { ok: false, error: error.status === 409 ? error.message : "Your link is saved. Check oma-agent and try again." };
+    return { ok: false, error: [409, 422].includes(error.status) ? error.message : "Your link is saved. Check oma-agent and try again." };
   }
 
   getDb().prepare(`
@@ -134,6 +149,23 @@ export const descriptionLimits = { min: 12, max: 2000 } as const;
 /** A link never has spaces; anything with them is the user describing their business in their own words. */
 export function describesProject(value: unknown): value is string {
   return typeof value === "string" && /\s/.test(value.trim());
+}
+
+/** The files the onboarding form sends (JSON), or an error. */
+export function readProjectFiles(value: unknown): { ok: true; files: ProjectFile[] } | { ok: false; error: string } {
+  if (value === null || value === "") return { ok: true, files: [] };
+  try {
+    const parsed = z.array(projectFile).max(maxProjectFiles).safeParse(JSON.parse(String(value)));
+    if (parsed.success && new Set(parsed.data.map(({ id }) => id)).size === parsed.data.length) return { ok: true, files: parsed.data };
+  } catch {
+    // Reported below.
+  }
+  return { ok: false, error: `Attach up to ${maxProjectFiles} files, then try again.` };
+}
+
+/** Files alone are enough to start: the agent reads them and finds the brand's site from them. */
+export function filesOnlySetup(files: ProjectFile[]) {
+  return { status: "done", websiteUrl: null, githubUrl: null, files } satisfies CompletedAnswers;
 }
 
 export function validateProjectDescription(value: string) {

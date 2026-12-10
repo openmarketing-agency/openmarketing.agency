@@ -9,7 +9,7 @@ import { FileText, Maximize2, Minimize2, Paperclip, Pencil, Plus, RefreshCw, Sen
 import { answerChatPrompt, readChatTurn, readOlderChatMessages, sendChatMessage, steerChatMessage, syncCompletedCampaignChat } from "@/app/actions/chat";
 import { maxChatMessageLength, type ActiveAgentRun, type AgentStatus, type ChatHistory, type ChatMessage } from "@/lib/agent-chat";
 import {
-  fileSize, maxAttachmentBytes, maxAttachments, splitAttachments, withAttachments, type ChatAttachment,
+  fileSize, maxAttachmentBytes, maxAttachments, splitAttachments, uploadAttachment, withAttachments, type ChatAttachment,
 } from "@/lib/chat-attachments";
 import type { CampaignChanges } from "@/lib/server/agent-workspace";
 import { AgentActivity } from "./agent-activity";
@@ -75,15 +75,7 @@ function handOffDraft(key: string, draft: string) {
 type Upload = { id: string; name: string; size: number; status: "uploading" | "ready" | "failed"; error?: string; saved?: ChatAttachment };
 
 async function uploadFile(file: File): Promise<ChatAttachment> {
-  const body = new FormData();
-  body.set("file", file);
-  const response = await fetch("/api/chat/files", { method: "POST", body });
-  const result: unknown = await response.json().catch(() => null);
-  const data = result && typeof result === "object" ? result as Record<string, unknown> : {};
-  if (!response.ok || typeof data.path !== "string") {
-    throw new Error(typeof data.error === "string" ? data.error : "Couldn’t attach this file. Try again.");
-  }
-  return { path: data.path, name: String(data.name ?? file.name), size: Number(data.size ?? file.size), type: String(data.type ?? file.type) };
+  return uploadAttachment(file, "/api/chat/files");
 }
 
 /** A sent message: the person's words, and a chip for each file it carried. */
