@@ -11,7 +11,7 @@ import type { ToolSyncNotice } from "../lib/campaign-tools-view";
 import { CampaignToolsContext, type CampaignToolsState } from "../lib/use-campaign-tools-state";
 import type { CampaignKanbanStatus } from "../lib/server/agent-workspace";
 import {
-  activityDays, comingUp, draftLabels, goesOutAt, justStarted, listingAsk, publicationIssues, shortWhen, waitingForYou, wentOutToday,
+  activityDays, comingUp, draftLabels, goesOutAt, justStarted, listingAsk, publicationIssues, shortWhen, waitedFor, waitingForYou, wentOutToday,
   type CampaignBlocker,
 } from "../lib/campaign-overview";
 import type { CampaignPublication } from "../lib/server/agent-publications";
@@ -158,7 +158,8 @@ test("shows what needs the reviewer: missing tools, then one deck with the listi
   assert.equal(html.match(/role="tab"/g)?.length, 4, "the listings' details are one card in the deck");
   assert.match(html, /<button type="button" role="tab" aria-selected="true"[^>]*>(?:(?!<\/button>).)*<span>G2<\/span><\/button><button type="button" role="tab" aria-selected="false"[^>]*><img src="\/design-system\/logos\/reddit\.svg"/,
     "Publisher waits on the details, so they come first");
-  assert.match(html, /<strong id="[^"]+">List on G2<\/strong><span class="cmp-dq-count">1 detail needed<\/span><span class="cmp-dcard-pos">1 of 4<\/span>/);
+  assert.match(html, /<strong id="[^"]+">List on G2<\/strong><span class="cmp-dq-count">1 detail needed<\/span><span class="cmp-pager"><button type="button" aria-label="Previous" disabled=""><svg[^]*?<\/svg><\/button><span>1 of 4<\/span><button type="button" aria-label="Next"><svg/,
+    "each card says where it is in the deck, with a step either way; the first has none before it");
   assert.match(html, /<p class="cmp-dq-copy"><span>It filled what it found on presenton\.ai\.<\/span><\/p>/);
   assert.match(html, /<li class="cmp-dq-dir" data-state="done">Product Hunt<em>Listed<\/em><\/li>/);
   assert.match(html, /<label for="[^"]+">Year founded<span class="cmp-dq-tag">Needed<\/span><\/label>/);
@@ -171,7 +172,7 @@ test("shows what needs the reviewer: missing tools, then one deck with the listi
   const drafts = render([blog, xReply, redditReply]);
   assert.equal(drafts.match(/role="tab"/g)?.length, 3);
   assert.match(drafts, /aria-selected="true"[^>]*><img src="\/design-system\/logos\/reddit\.svg"[^>]*\/><span>r\/selfhosted<\/span>/);
-  assert.match(drafts, /<strong>Reply in r\/selfhosted<\/strong><span class="cmp-dcard-pos">1 of 3<\/span>/);
+  assert.match(drafts, /<strong>Reply in r\/selfhosted<\/strong><span class="cmp-pager">[^]*?<span>1 of 3<\/span>/);
   // The reply is drawn as Reddit shows it: under the thread, in its community, from the account's handle.
   assert.match(drafts, /aria-label="Preview on Reddit"[^]*<strong>r\/selfhosted<\/strong><span>· u\/kdelta<\/span>/);
   assert.match(drafts, /<strong>u\/presentonai<\/strong> · your reply/);
@@ -181,7 +182,7 @@ test("shows what needs the reviewer: missing tools, then one deck with the listi
   assert.match(drafts, /href="\/campaigns\/launch\?view=activity"[^>]*>See all activity</);
 
   const empty = render([published]);
-  assert.doesNotMatch(empty, /cmp-alert|cmp-dq|role="tab"|cmp-blist|cmp-count/);
+  assert.doesNotMatch(empty, /cmp-alert|cmp-dq|role="tab"|cmp-bq|cmp-count/);
   assert.match(empty, /<strong>All caught up<\/strong><span>Nothing needs you right now\. New drafts show up here as soon as the agents write them\.<\/span>/);
   assert.doesNotMatch(empty, /Went out today|Coming up/, "nothing went out today, and the schedule isn't read yet");
 });
@@ -226,7 +227,7 @@ test("lists what went out today in the order it went out, with the link to each"
   assert.equal(out[0].url, "", "without a link, View opens the publication in Approvals");
 
   const html = render([reply("early", "selfhosted", "published", new Date().toISOString())]);
-  assert.match(html, /<section class="cmp-glance" aria-label="Went out today"><h3 class="cmp-glance-h">Went out today<span class="cmp-glance-n">1<\/span><\/h3>/);
+  assert.match(html, /<section class="cmp-glance" aria-label="Went out today"><h3 class="cmp-glance-h"><svg[^]*?<\/svg>Went out today<span class="cmp-glance-n">1<\/span><\/h3>/);
   assert.match(html, /<span class="cmp-glance-what">Reply in r\/selfhosted<\/span><span class="cmp-glance-when">[^<]+<\/span><a class="cmp-link" href="https:\/\/www\.reddit\.com\/r\/selfhosted\/comments\/early\/c\/" target="_blank" rel="noreferrer">View<\/a>/);
 });
 
@@ -282,7 +283,7 @@ test("a new campaign's first run shows what's done, what the agents do now and w
     .map(([, state, what, when]) => [state, what.replace(/<[^>]+>/g, ""), when ?? ""]), [
     ["done", "Campaign started", ""],
     ["done", "Reddit, X and WordPress connected", ""],
-    ["now", "Scout · Running the first search", "Now"],
+    ["now", "Scout · Running the first search", "now"],
     ["next", "First drafts show up here for you to approve", ""],
     ["next", "Each one goes out once you approve it", ""],
     ["next", "Team lead · first campaign review", `Tomorrow ${clock.format(at(11, 9))}`],
@@ -317,29 +318,58 @@ test("lists the publications held on the reviewer, newest first, and leaves out 
     ["l-g2", "The G2 listing is ready for approval", "Review"],
   ]);
   assert.equal(issues[0].detail, "The X sign-in expired.");
+  assert.deepEqual(issues.map(({ stuck }) => stuck), [true, true, true, false], "a listing to check waits its turn; the rest hold things up");
 });
 
-test("shows the campaign's blocked tasks with the reason, offered answers and a reply, and held publications linked to their page", () => {
+test("says how long something has waited", () => {
+  const start = now.getTime() / 1000;
+  assert.equal(waitedFor(start - 20, now), "1 min");
+  assert.equal(waitedFor(start - 40 * 60, now), "40 min");
+  assert.equal(waitedFor(start - 3 * 3600 - 59 * 60, now), "3 h");
+  assert.equal(waitedFor(start - 26 * 3600, now), "1 day");
+  assert.equal(waitedFor(start - 50 * 3600, now), "2 days");
+});
+
+test("puts blocked tasks and stuck publications first in the deck, on red tabs, each answered on its own card", () => {
   const reason = "I need the brand's pricing page URL before I can write the comparison.";
-  const html = render([published, publication({ id: "l-pw", platform: "indielineup", kind: "directory-listing",
-    status: "failed", needsPassword: { message: "The saved password was refused." } })], [],
-  { items: [{ board: "campaign-launch", id: "t_8f2a", title: "Write the comparison page", assignee: "launch__publisher", reason,
-    latest: "No edits were made yet. ".repeat(8).trim(),
-    block: { event: 7, options: ["Use /pricing", "Skip the comparison"] } }], more: 2 });
-  assert.match(html, /<div class="cmp-block-latest"><p><strong>Latest<\/strong> No edits were made yet\.[^<]*<\/p><\/div><button type="button" class="cmp-block-more">Show all<\/button>/,
-    "a long Latest is clamped on its text, and Show all opens it");
-  assert.match(html, /<h2 id="cmp-waiting-h" class="cmp-h2">Waiting for you<\/h2><span class="cmp-count">4<\/span>/,
-    "blocked tasks and held publications count under Waiting for you; there is no separate Blocked section");
-  assert.doesNotMatch(html, /cmp-blocked|>Blocked<\/h2>/);
-  assert.match(html, /<span class="cmp-block-who">Pia<span class="cmp-wchip" data-bad="">Needs your answer<\/span><\/span><strong class="cmp-block-title">Write the comparison page<\/strong>/);
-  assert.doesNotMatch(html, /All caught up/, "something waits, so the section isn't caught up");
-  assert.match(html, new RegExp(`<p class="cmp-block-why">${reason.replace(/[.']/g, (c) => c === "." ? "\\." : "&#x27;")}<\/p>`));
-  assert.match(html, /role="group" aria-label="Answers the task offers">[^]*?>Use \/pricing<\/button>[^]*?>Skip the comparison<\/button>/);
-  assert.match(html, />Reply<\/button>/);
+  const blocker: CampaignBlocker = { board: "campaign-launch", id: "t_8f2a", title: "Write the comparison page", assignee: "launch__publisher",
+    reason, latest: "No edits were made yet. ".repeat(8).trim(),
+    block: { event: 7, options: ["Use /pricing", "Skip the comparison"], at: Math.floor(Date.now() / 1000) - 3 * 3600 - 60 } };
+  const password = publication({ id: "l-pw", platform: "indielineup", kind: "directory-listing", status: "failed",
+    needsPassword: { message: "The saved password was refused." } });
+  const html = render([redditReply, published, password, publication({ id: "l-g2", platform: "g2", kind: "directory-listing", status: "pending_approval" })],
+    [], { items: [blocker], more: 2 });
+  const tabs = [...html.matchAll(/<button type="button" role="tab"([^>]*)>(?:(?!<\/button>).)*?(?:<span>([^<]*)<\/span>)?<\/button>/g)]
+    .map(([, attrs, label]) => [label ?? "", /data-blocked="true"/.test(attrs)]);
+  assert.deepEqual(tabs, [["Write the comparison page", true], ["IndieLineup", true], ["G2", false], ["r/selfhosted", false]],
+    "what holds things up comes first, red; a listing to check and the drafts after");
+  assert.match(html, /<strong>Pia<\/strong><span>stuck 3 h<\/span><span class="cmp-pager">/, "how long the task has waited");
+  assert.match(html, /<h3 id="[^"]+" class="cmp-bq-h">Write the comparison page<\/h3><p class="cmp-bq-p">I need the brand&#x27;s pricing page URL before I can write the comparison\.<\/p>/);
+  assert.match(html, /<p class="cmp-bq-latest"><strong>Latest<\/strong> No edits were made yet\.[^<]*<\/p><button type="button" class="cmp-bq-more">Show all<\/button>/,
+    "a long Latest is clamped, and Show all opens it");
+  assert.match(html, /role="group" aria-label="Answers the task offers">[^]*?<strong>Use \/pricing<\/strong><em>Choose →<\/em><\/button>[^]*?<strong>Skip the comparison<\/strong>/);
+  assert.match(html, /<input [^>]*aria-label="Or tell Pia something else" placeholder="Or tell Pia something else" name="reply"\/><button type="submit" class="cmp-bq-send" aria-label="Send and continue">/);
   assert.doesNotMatch(html, />Continue<\/button>|Answer in Approvals/, "a blocked task continues only with an answer");
-  assert.match(html, /IndieLineup needs its password[^]*?href="\/approvals\/launch\/l-pw"[^>]*>Add password</);
+  assert.match(html, /<summary>Technical details<svg[^]*?<\/summary><pre>Task: t_8f2a\nBoard: campaign-launch\nAgent: launch__publisher\nBlocked since: \d{4}-\d\d-\d\d \d\d:\d\d UTC<\/pre>/);
+  assert.match(html, /href="\/tasks\?task=campaign-launch%2Ft_8f2a#task-detail">Open task<\/a>/);
+  assert.match(html, /<h2 id="cmp-waiting-h" class="cmp-h2">Waiting for you<\/h2><span class="cmp-count">6<\/span><a class="cmp-link" href="\/approvals\?campaign=launch">Open in Approvals<\/a>/,
+    "everything waiting counts under Waiting for you: the task, 2 more on the board, 2 held listings and a draft");
   assert.match(html, /2 more tasks need your answer on the board\./);
-  assert.match(html, /href="\/approvals\?campaign=launch"[^>]*>Open in Approvals</);
+  assert.doesNotMatch(html, /cmp-blocked|cmp-block-|>Blocked<\/h2>|All caught up/, "no separate Blocked section, and nothing caught up");
+
+  const held = render([password]);
+  assert.match(held, /data-blocked="true"[^>]*>[^]*?<span>IndieLineup<\/span><\/button>/);
+  assert.match(held, /<strong>IndieLineup<\/strong><span>needs you<\/span>[^]*?<h3 class="cmp-bq-h">IndieLineup needs its password<\/h3><p class="cmp-bq-p">The saved password was refused\.<\/p>[^]*?href="\/approvals\/launch\/l-pw"[^>]*>Add password</);
+
+  const older = { ...blocker, block: { event: 7, options: [] } };
+  assert.match(render([], [], { items: [older], more: 0 }), /<strong>Pia<\/strong><span>blocked<\/span>[^]*?placeholder="Reply to Pia: answer, or say what to do instead"/,
+    "an agent that doesn't say when the task stopped, and a task with no offered answers");
+
+  const crowded = render([blog, xReply, redditReply, reply("r1", "LocalLLaMA", "pending_approval"), reply("r2", "opensource", "pending_approval")], [],
+    { items: [blocker], more: 0 });
+  assert.equal(crowded.match(/role="tab"/g)?.length, 6);
+  assert.equal(crowded.match(/data-icon=""/g)?.length, 5, "with many cards, the drafts' tabs show only their marks");
+  assert.match(crowded, /data-blocked="true"[^>]*>[^]*?<span>Write the comparison page<\/span>/, "a red tab keeps its name");
 });
 
 test("holds the campaign's chat beside what needs the reviewer, with Ask for changes pointed at it", () => {
