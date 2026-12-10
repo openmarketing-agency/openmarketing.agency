@@ -285,4 +285,12 @@ test("shows the saved publishing mode, with its choices behind Change", (t) => {
   assert.match(html, /<strong>Control<\/strong><span>Only publications you explicitly approve run\. Scheduled work is paused\.<\/span>/);
   assert.match(html, /aria-expanded="false" aria-controls="campaign-mode-form">Change<\/button>/);
   assert.doesNotMatch(html, /type="radio"/, "the choices open with Change");
+  // CAPTCHAs OMA can't clear open in Approvals by default; a campaign that leaves them for the end says so.
+  assert.doesNotMatch(html, /CAPTCHAs OMA can't clear wait/);
+  const waiting = renderToStaticMarkup(createElement(CampaignModeSettings, {
+    campaignId: "seo", installed: true,
+    configuration: { revision: "a".repeat(64), provider: "", modelId: "", baseUrl: "", hasModelKey: false, mode: "approve",
+      captchas: "skip" },
+  }));
+  assert.match(waiting, /before it is queued\. CAPTCHAs OMA can(&#x27;|')t clear wait until the other listings are done\./);
 });

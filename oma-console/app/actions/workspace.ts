@@ -112,8 +112,11 @@ export async function saveCampaignModeAction(
   requireAgentSetup(user.id);
   try {
     const mode = form.get("mode");
+    const captchas = form.get("captchas") === "ask" ? "ask" : "skip";
     await saveCampaignMode(id, { revision: form.get("revision"), mode,
-      ...(mode === "approve" && { replies: form.get("replies") === "auto" ? "auto" : "approve" }) });
+      ...(mode === "approve" && { replies: form.get("replies") === "auto" ? "auto" : "approve" }),
+      // Saved only when switched: turning the live tab on also queues listings that stopped at a CAPTCHA again.
+      ...(captchas !== form.get("savedCaptchas") && { captchas }) });
     return { saved: true };
   } catch (error) {
     return { error: error instanceof WorkspaceRequestError ? error.message : "Couldn’t save the campaign mode." };

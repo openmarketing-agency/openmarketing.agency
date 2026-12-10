@@ -15,6 +15,8 @@ const revision = z.string().regex(/^[a-f0-9]{64}$/);
 export const campaignMode = z.enum(["approve", "control", "yolo"]);
 /** In approve mode, whether replies wait for review or go out once saved. */
 export const replyApproval = z.enum(["approve", "auto"]);
+/** A CAPTCHA the publisher can't clear: show its live tab in Approvals (ask), or wait until the other listings are done (skip). */
+export const captchaHandling = z.enum(["ask", "skip"]);
 const publicationCampaignId = z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 export const publicationId = z.string().regex(/^[a-f0-9]{32}$/);
 export const publicationRevision = z.number().int().positive();
@@ -102,6 +104,7 @@ export type CampaignMode = z.infer<typeof campaignMode>;
 const campaignConfiguration = z.object({
   revision, provider: z.string(), modelId: z.string(), baseUrl: z.string(),
   hasModelKey: z.boolean(), mode: campaignMode.optional(), replies: replyApproval.optional(),
+  captchas: captchaHandling.optional(),
 });
 // Composio prefixes some digit-led toolkit slugs, such as _1password, with an underscore.
 const toolkitSlug = z.string().regex(/^(?=[a-z0-9]|_[0-9])[a-z0-9_-]{1,128}$/);
@@ -802,7 +805,9 @@ async function syncCampaignRecord(
 
 /** Save publishing mode and sync its revision without passing credentials. */
 export async function saveCampaignMode(id: string, input: unknown) {
-  const parsed = z.object({ revision, mode: campaignMode, replies: replyApproval.optional() }).safeParse(input);
+  const parsed = z.object({
+    revision, mode: campaignMode, replies: replyApproval.optional(), captchas: captchaHandling.optional(),
+  }).safeParse(input);
   if (!workspaceId.safeParse(id).success || !parsed.success) {
     throw new WorkspaceRequestError(422, "Choose an available campaign mode.");
   }
@@ -810,8 +815,10 @@ export async function saveCampaignMode(id: string, input: unknown) {
     await syncCampaignRecord(id, parsed.data.revision, async (currentRevision) => {
       const saved = campaignConfiguration.parse(await workspaceRequest("/workspace/campaigns/" + id + "/mode", {
         mode: parsed.data.mode, revision: currentRevision, ...(parsed.data.replies && { replies: parsed.data.replies }),
+        ...(parsed.data.captchas && { captchas: parsed.data.captchas }),
       }));
-      if (saved.mode !== parsed.data.mode || (parsed.data.replies && saved.replies !== parsed.data.replies)) {
+      if (saved.mode !== parsed.data.mode || (parsed.data.replies && saved.replies !== parsed.data.replies)
+        || (parsed.data.captchas && saved.captchas !== parsed.data.captchas)) {
         throw new Error("Unexpected saved mode");
       }
       return saved.revision;

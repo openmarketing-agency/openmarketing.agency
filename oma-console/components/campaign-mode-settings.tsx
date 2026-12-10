@@ -22,11 +22,14 @@ export function CampaignModeSettings({ campaignId, configuration, installed, run
 }) {
   const saved = configuration.mode ?? "approve";
   const savedReplies = configuration.replies ?? "approve";
+  const savedCaptchas = configuration.captchas ?? "ask";
   const [mode, setMode] = useState(saved);
   const [replies, setReplies] = useState(savedReplies);
+  const [captchas, setCaptchas] = useState(savedCaptchas);
   const [editing, setEditing] = useState(false);
   const [result, action, pending] = useActionState(saveCampaignModeAction.bind(null, campaignId), {});
-  const changed = mode !== saved || (mode === "approve" && replies !== savedReplies);
+  const captchasChanged = captchas !== savedCaptchas;
+  const changed = mode !== saved || (mode === "approve" && replies !== savedReplies) || captchasChanged;
   const autoReplies = saved === "approve" && savedReplies === "auto";
 
   return (
@@ -37,15 +40,17 @@ export function CampaignModeSettings({ campaignId, configuration, installed, run
           <div className="set-row">
             <span className="set-text">
               <strong>{options[saved].label}</strong>
-              <span>{options[saved].description}{autoReplies && " Replies go out without review."}</span>
+              <span>{options[saved].description}{autoReplies && " Replies go out without review."}
+                {savedCaptchas === "skip" && " CAPTCHAs OMA can't clear wait until the other listings are done."}</span>
             </span>
             <Cushion type="button" tone="white" className="set-go" aria-expanded={editing} aria-controls="campaign-mode-form"
-              onClick={() => { setEditing(!editing); setMode(saved); setReplies(savedReplies); }}>
+              onClick={() => { setEditing(!editing); setMode(saved); setReplies(savedReplies); setCaptchas(savedCaptchas); }}>
               {editing ? "Close" : "Change"}
             </Cushion>
           </div>
           {editing && <form action={action} className="set-form" id="campaign-mode-form">
             <input type="hidden" name="revision" value={configuration.revision} />
+            <input type="hidden" name="savedCaptchas" value={savedCaptchas} />
             <fieldset className="set-modes" disabled={pending}>
               <legend className="sr-only">Mode</legend>
               {(Object.entries(options) as [CampaignMode, typeof options[CampaignMode]][]).map(([value, option]) => (
@@ -67,14 +72,23 @@ export function CampaignModeSettings({ campaignId, configuration, installed, run
                 <span>Replies to comments, mentions and threads go out as soon as they are written. Posts still wait for you.</span>
               </span>
             </label>}
+            <label className="set-check">
+              <input type="checkbox" name="captchas" value="ask" checked={captchas === "ask"} disabled={pending}
+                onChange={(event) => setCaptchas(event.target.checked ? "ask" : "skip")} />
+              <span className="set-text">
+                <strong>Show me CAPTCHAs OMA can’t clear</strong>
+                <span>When OMA can’t get past a CAPTCHA itself, its browser tab opens in Approvals. Clear it there and the launch or listing carries on. Off: those wait until every other listing is done, then OMA asks once.</span>
+              </span>
+            </label>
             {mode === "yolo" && changed && <p className="cmp-warning">New drafts will publish without anyone reviewing them.</p>}
             {running && changed && <p className="set-fine" role="note">Saving briefly pauses the campaign. It resumes once the agents have synced.</p>}
             <div className="set-form-actions">
               <p className="set-fine" role="status">
                 {result.error ? <span className="cmp-problem" role="alert">{result.error}</span>
                   : pending ? "Saving and syncing…"
-                  : changed ? (mode === saved ? (replies === "auto" ? "Send replies without review." : "Review each reply again.")
-                    : `Switch from ${options[saved].label} to ${options[mode].label}.`)
+                  : changed ? (mode !== saved ? `Switch from ${options[saved].label} to ${options[mode].label}.`
+                    : captchasChanged ? (captchas === "ask" ? "Show CAPTCHAs in Approvals." : "Leave CAPTCHAs for the end.")
+                    : replies === "auto" ? "Send replies without review." : "Review each reply again.")
                   : result.saved ? (installed ? "Mode synced." : "Mode saved for first start.") : ""}
               </p>
               <Cushion type="submit" tone="navy" disabled={pending || (!changed && !result.error)}>
