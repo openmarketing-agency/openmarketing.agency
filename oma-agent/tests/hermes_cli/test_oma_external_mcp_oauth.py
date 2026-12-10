@@ -131,6 +131,9 @@ def test_oauth_endpoint_authorizes_through_the_console_callback(workspace, tmp_p
         assert post({"action": "oauth-callback", "state": "forged", "code": "x"}).status_code == 404
         delivered = post({"action": "oauth-callback", "state": query["state"][0], "code": "fixture-code"})
         assert delivered.status_code == 200, delivered.text
+        # Once the owner is back, the flow reads as in progress until it ends; Console keeps polling only then.
+        returned = post({"action": "oauth-status", "id": ident, "flow_id": flow["flow_id"]}).json()["flow"]
+        assert returned["status"] in ("starting", "approved") and returned["authorization_url"] is None, returned
 
         def approved():
             status = post({"action": "oauth-status", "id": ident, "flow_id": flow["flow_id"]}).json()
