@@ -51,6 +51,7 @@ def test_a_picked_answer_resumes_the_task_and_reaches_the_worker(worker):
     assert "error" not in _block(kind="needs_input", options=CHOICES)
     _, shown = _detail(worker)
     assert shown["block"]["options"] == CHOICES and shown["blockReason"]
+    assert type(shown["block"]["at"]) is int and shown["block"]["at"] > 0, "when the task started waiting"
 
     picked = update_workspace_task(BOARD, worker, {
         "action": "choose", "author": "me@x.com", "option": 1, "blockEvent": shown["block"]["event"]})
