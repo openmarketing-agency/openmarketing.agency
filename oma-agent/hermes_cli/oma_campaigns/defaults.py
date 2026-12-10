@@ -9,7 +9,7 @@ from hermes_cli.auth import PROVIDER_REGISTRY, _IMPLICIT_ENV_VARS, _usable_decla
 from hermes_cli.config import read_user_config_raw, validate_env_var_name_for_write
 from hermes_cli.config_credential_values import refuse_redacted_env_value
 from hermes_cli.models import normalize_provider
-from hermes_cli.oma_campaigns.connection_state import EXTERNAL_PREFIX
+from hermes_cli.oma_campaigns.connection_state import PRIVATE_PREFIXES
 from hermes_cli.oma_campaigns.credentials import retired_analytics_keys
 from hermes_cli.oma_campaigns.settings import (
     ENV_REFERENCE, credential_keys, enforce_toolset_baseline, settings_from,
@@ -103,7 +103,7 @@ def snapshot(home: Path, campaign: dict) -> tuple[dict, InheritedCredentials]:
     if "mcp_servers" in saved:
         defaults = settings_from({"mcp_servers": saved["mcp_servers"]}, "default profile")
         servers = {name: server for name, server in defaults["mcp_servers"].items()
-                   if not name.startswith((EXTERNAL_PREFIX, "oma-custom-"))}
+                   if not name.startswith(PRIVATE_PREFIXES)}
         mcp = {name: credential_keys({"mcp_servers": {name: server}}) for name, server in servers.items()}
         campaign = {**campaign, "mcp_servers": servers}
     agent = saved.get("agent")

@@ -75,6 +75,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   } else if (!authenticated && !isPublic(pathname) && pathname !== "/api/agent/activity"
       && pathname !== "/api/apps" && !pathname.startsWith("/api/apps/") && pathname !== "/api/external-mcps"
       && pathname !== "/api/settings/console-domain" && pathname !== "/api/settings/hosting"
+      && pathname !== "/api/settings/default-tools"
       && pathname !== "/api/incidents" && !pathname.startsWith("/api/incidents/")) {
     // These endpoints return their own JSON 401 after checking the session.
     const loginUrl = new URL("/login", request.url);
