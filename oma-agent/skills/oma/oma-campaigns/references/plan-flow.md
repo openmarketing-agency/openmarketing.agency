@@ -10,10 +10,10 @@ source agents work from; the flow adds nothing the plans don't say.
 ```yaml
 flow:
   scope: Technical SEO for www.example.com. You merge and deploy every change.   # optional, ≤180
-  phases:                                  # 1–4 phases, at most 12 steps in all
+  phases:                                  # as many phases as the plan has
     - name: Baseline                       # ≤24
       when: Weeks 0–2                      # optional, ≤24
-      steps:                               # 1–6 per phase, in the order the work happens
+      steps:                               # as many as the phase needs, in the order the work happens
         - title: Search Console            # ≤28: the tool's name, or two or three words
           text: Confirms the property and reads what Google indexes.   # ≤90, one line
           agent: orchestrator              # the role part of the agent id, or `you`
@@ -49,10 +49,10 @@ Glyphs, by stage (the tile takes the stage's colour):
 
 ## Writing it
 
-1. Group the plan into 2–4 phases by when the work happens (first weeks, then the steady cadence). Scope notes,
+1. Group the plan into phases by when the work happens (first weeks, then the steady cadence). Scope notes,
    limits and rules are not steps: put the one thing a person must know in `scope`, the rest stays in `plans`.
-2. One card per thing that is made or done, in order, 5–9 cards in all. Fold related workstreams into one card and
-   list them as `chips` rather than adding cards.
+2. One card per thing that is made or done, in order, as many as the plan needs. Keep a card to one thing: a step
+   with several small parts (the fixes in one brief) can list them as `chips`.
 3. Name the tool when a step happens in one of the campaign's `integrations`; otherwise pick the closest glyph.
 4. Say what passes between steps in `handoff` (Brief, Draft, Pull request, Live URL). Put cadence in `repeat`.
 5. Every agent in the roster should appear on at least one card; the person appears only where they really act.

@@ -376,7 +376,7 @@
       }
     },
     "plan_flow": {
-      "description": "The plan's short flow for the Console: phases of step cards ending at the goal, written by the team lead from the plans. Same format as oma-console/lib/plan-flow/spec.ts; at most 12 steps in all.",
+      "description": "The plan's short flow for the Console: phases of step cards ending at the goal, written by the team lead from the plans. Same format as oma-console/lib/plan-flow/spec.ts; as many phases and steps as the plan needs.",
       "type": "object",
       "properties": {
         "scope": {
@@ -386,7 +386,6 @@
         },
         "phases": {
           "minItems": 1,
-          "maxItems": 4,
           "type": "array",
           "items": {
             "type": "object",
@@ -403,7 +402,6 @@
               },
               "steps": {
                 "minItems": 1,
-                "maxItems": 6,
                 "type": "array",
                 "items": {
                   "type": "object",

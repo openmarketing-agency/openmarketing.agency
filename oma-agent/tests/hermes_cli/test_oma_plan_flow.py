@@ -77,8 +77,6 @@ def test_the_flow_saves_with_the_plan_and_reaches_the_console(campaign, capsys, 
     (lambda flow: flow["phases"][0]["steps"][0].pop("glyph"), "phases.0.steps.0"),
     (lambda flow: flow["phases"][0]["steps"][0].update(glyph="sparkles"), "glyph"),
     (lambda flow: flow["phases"][0]["steps"][0].update(colour="red"), "phases.0.steps.0"),
-    (lambda flow: flow["phases"].extend({"name": name, "steps": [flow["phases"][0]["steps"][0]] * 6} for name in ("More", "Most")),
-     "more than 12 steps"),
 ])
 def test_plan_save_refuses_a_flow_that_would_not_read_at_a_glance(campaign, capsys, monkeypatch, change, field):
     _, _, path, main = campaign
@@ -87,6 +85,15 @@ def test_plan_save_refuses_a_flow_that_would_not_read_at_a_glance(campaign, caps
     code, error = save(main, capsys, monkeypatch, {"flow": flow})
     assert code == 1 and "invalid OMA campaign flow" in error and field in error
     assert "flow" not in read_mapping(path)
+
+
+def test_a_flow_has_as_many_phases_and_cards_as_the_plan_needs(campaign, capsys, monkeypatch):
+    _, _, path, main = campaign
+    step = FLOW["phases"][0]["steps"][0]
+    flow = {**FLOW, "phases": [{"name": f"Phase {n}", "steps": [step] * 10} for n in range(1, 7)]}
+    code, saved = save(main, capsys, monkeypatch, {"flow": flow})
+    assert code == 0 and saved["flow_saved"]
+    assert sum(len(phase["steps"]) for phase in read_mapping(path)["flow"]["phases"]) == 60
 
 
 def test_new_steps_without_a_new_flow_drop_the_old_one(campaign, capsys, monkeypatch):

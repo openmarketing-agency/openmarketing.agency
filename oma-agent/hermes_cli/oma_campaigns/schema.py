@@ -9,14 +9,6 @@ from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 from referencing import Registry, Resource
 
 KINDS = ("brand", "playbook", "campaign", "agent", "publication")
-MAX_FLOW_STEPS = 12
-
-
-def _flow_steps(flow: object) -> int:
-    phases = flow.get("phases") if isinstance(flow, dict) else None
-    if not isinstance(phases, list):
-        return 0
-    return sum(len(steps) for phase in phases if isinstance(phase, dict) and isinstance(steps := phase.get("steps"), list))
 
 
 @lru_cache(maxsize=len(KINDS))
@@ -40,9 +32,6 @@ def validate_record(kind: str, record: dict, context: str | Path) -> None:
         record = {key: value for key, value in record.items() if key != "analytics_datasets"}
     if kind in ("agent", "campaign") and "mcp_servers" in record:
         raise ValueError(f"{context}: use integration_connections instead of mcp_servers in an OMA {kind} record")
-    if kind == "campaign" and _flow_steps(record.get("flow")) > MAX_FLOW_STEPS:
-        # JSON Schema can't count across phases; the Console draws at most this many cards.
-        raise ValueError(f"{context}: invalid OMA campaign flow.phases (more than {MAX_FLOW_STEPS} steps in all)")
     if kind == "agent" and "effective" in record:
         raise ValueError(f"{context}: invalid OMA agent effective; remove this retired generated section")
     error = next(_validator(kind).iter_errors(record), None)
