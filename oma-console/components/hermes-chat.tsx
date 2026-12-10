@@ -11,6 +11,7 @@ import { maxChatMessageLength, type ActiveAgentRun, type AgentStatus, type ChatH
 import {
   fileSize, maxAttachmentBytes, maxAttachments, splitAttachments, uploadAttachment, withAttachments, type ChatAttachment,
 } from "@/lib/chat-attachments";
+import { liveChatTimeline } from "@/lib/chat-live-timeline";
 import type { CampaignChanges } from "@/lib/server/agent-workspace";
 import { AgentActivity } from "./agent-activity";
 import { CampaignChatContext } from "./campaign-chat-context";
@@ -124,7 +125,7 @@ export function HermesChat({
   const [sending, setSending] = useState(false);
   const [steering, setSteering] = useState(false);
   const [guidanceError, setGuidanceError] = useState("");
-  const [guidance, setGuidance] = useState<Array<{ id: string; handle: string; text: string }>>([]);
+  const [guidance, setGuidance] = useState<Array<{ id: string; handle: string; text: string; after?: number }>>([]);
   const steeringRequest = useRef(false);
   const recoveredSteer = useRef<string | undefined>(undefined);
   const [pending, setPending] = useState<{ id: string; text: string }>();
@@ -160,6 +161,8 @@ export function HermesChat({
   const handle = candidate !== finishedHandle ? candidate : null;
   const feed = useChatRunEvents(handle);
   const live = handle && feed?.handle === handle ? feed : undefined;
+  const latestFeed = useRef(feed);
+  useEffect(() => { latestFeed.current = feed; }, [feed]);
   const backgroundCount = snapshot?.delegations.reduce((count, item) => count + item.task_count, 0) ?? 0;
   const prompt = run?.prompt;
   const canSend = status.ready && !navigating && !sending && !steering && (Boolean(handle) || !pending);
@@ -168,7 +171,9 @@ export function HermesChat({
   const recordedTools = snapshot ? snapshot.recordedTools : history.active?.recordedTools;
   const showRunProgress = status.ready && Boolean(sending || handle);
   const recentIds = new Set(recent?.map(({ id }) => id));
-  const messages = [...older.filter(({ id }) => !recentIds.has(id)), ...(recent ?? [])];
+  const timeline = liveChatTimeline([...older.filter(({ id }) => !recentIds.has(id)), ...(recent ?? [])],
+    live?.updates ?? [], guidance.filter((item) => item.handle === handle));
+  const messages = timeline.messages;
 
   useEffect(() => {
     const log = transcript.current;
@@ -271,7 +276,9 @@ export function HermesChat({
         return;
       }
       const id = crypto.randomUUID();
-      setGuidance((messages) => [...messages, { id, handle: activeHandle, text }]);
+      // Anchor to the reply on screen now; later replies render below the guidance.
+      const feedNow = latestFeed.current?.handle === activeHandle ? latestFeed.current : undefined;
+      setGuidance((messages) => [...messages, { id, handle: activeHandle, text, after: feedNow?.updates.at(-1)?.key }]);
       setFiles((current) => current.filter(({ saved }) => !saved || !text.includes(saved.path)));
       if (recoveredSteer.current !== activeHandle) {
         // Keep any new draft the user typed while this request was in flight.
@@ -447,13 +454,12 @@ export function HermesChat({
           ))}
           {pending && messages.findLast(({ role }) => role === "user")?.text !== pending.text &&
             <div className="runtime-message from-user"><strong>You</strong><MessageBody text={pending.text} user /></div>}
-          {guidance.filter((item) => item.handle === handle).map(({ id, text }) => (
-            <div key={id} className="runtime-message from-user"><strong>You</strong><MessageBody text={text} user /></div>
-          ))}
-          {live?.updates.map(({ message, phase, seq }, index) => message && !messages.some(({ text }) => text === message) &&
-            <div key={phase === "writing" ? "writing" : seq ?? index} className="runtime-message">
-              {panel && <CrewAvatar role="lead" size={28} title="oma-agent" className="runtime-message-face" />}
-              <strong>oma-agent</strong><ChatMessageText text={message} markdown /></div>)}
+          {timeline.items.map((item) => item.kind === "guidance"
+            ? <div key={item.id} className="runtime-message from-user"><strong>You</strong><MessageBody text={item.text} user /></div>
+            : item.message && !messages.some(({ text }) => text === item.message) &&
+              <div key={item.key} className="runtime-message">
+                {panel && <CrewAvatar role="lead" size={28} title="oma-agent" className="runtime-message-face" />}
+                <strong>oma-agent</strong><ChatMessageText text={item.message} markdown /></div>)}
           {live?.children.map(({ id, status, label }) => <div key={id} className="runtime-message from-notification">
             <strong>Subagent {status}</strong>{label && <p>{label}</p>}
           </div>)}
