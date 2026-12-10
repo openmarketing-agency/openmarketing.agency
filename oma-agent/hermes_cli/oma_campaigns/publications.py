@@ -20,7 +20,7 @@ from agent.runtime_scope import bind_profile_scope
 from hermes_constants import get_hermes_home
 from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import connect_closing, write_txn
-from hermes_cli.oma_campaigns import account_choice, directory_ledger, platform_rules
+from hermes_cli.oma_campaigns import account_choice, directory_ledger, platform_rules, reply_targets
 from hermes_cli.oma_campaigns.directory_catalog import get_directory, has_captcha
 from hermes_cli.oma_campaigns.directory_routes import DIRECTORY_ROUTES
 from hermes_cli.oma_campaigns.launch_catalog import LAUNCH_KIND, SUBMISSION_KINDS, browser_launch, get_launch
@@ -183,6 +183,9 @@ def _view(row: sqlite3.Row) -> dict:
         **({"directory_terms_url": _directory_terms(draft)} if _directory_terms(draft) else {}),
         **({"directory_captcha": captcha} if (captcha := _directory_captcha(draft)) else {}),
         **({"person_step": step} if (step := _person_step(row)) else {}),
+        # What a reply answers (a post, a comment, a message or a review), whenever OMA can tell. The saved target
+        # itself stays exactly as approved.
+        **({"target_type": answers} if (answers := reply_targets.target_type(draft)) else {}),
         **({"schedule_editable": True} if row["status"] in ("draft", "pending_approval") else {}),
     }
 
@@ -672,7 +675,8 @@ def _edited_draft(row: sqlite3.Row, revision: int, text: str, title: str | None)
             content.pop("title", None)
     if content == draft["content"]:
         raise PublicationError(422, "Change the wording before saving.")
-    return {**draft, "content": content}
+    # The writer's checks were for their own words, not the reviewer's.
+    return {**{key: value for key, value in draft.items() if key != "checks"}, "content": content}
 
 
 def _routed_listing(draft: dict) -> bool:
