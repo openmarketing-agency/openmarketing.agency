@@ -1,7 +1,8 @@
 """Submit approved free SaaS Page listings through its documented Agent API.
 
-An operator provisions a venue key for the approved mailbox once. Pending submissions
-remain queued until the exact public product page confirms the launch.
+OMA gets the Agent API key itself: it signs in to SaaS Page with the magic link mailed to the
+approved inbox, creates a key on the account and keeps it in the protected connector directory.
+Pending submissions remain queued until the exact public product page confirms the launch.
 """
 
 from datetime import date
@@ -9,6 +10,7 @@ from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
+import time
 from urllib.parse import urlsplit
 
 import httpx2
@@ -36,6 +38,12 @@ _ENUMS = {
 _REQUIRED = set(_TEXT_LIMITS) | _ENUMS.keys() | {"logo", "images", "category", "tags", "hasFreePlan", "weekStart"}
 _OPTIONAL = {"alternatives", "promoCode", "makerCountry"}
 _MAX_RESPONSE = 2 * 1024 * 1024
+_HOSTS = {"www.saaspa.ge", "saaspa.ge"}
+_VENUE = {"name": "SaaS Page", "website": "https://saaspa.ge/", "submission_url": _ORIGIN + "/submit"}
+_CALLBACK_PATH = "/api/auth/callback/email"
+_CSRF = re.compile(r"[0-9a-f]{32,128}\Z")
+_LINK_WAIT = 75
+_KEY_NAME = "OMA"
 
 
 def _key_path(home: Path) -> Path:
@@ -158,22 +166,119 @@ class _PublicListing(HTMLParser):
 
 
 class SaasPageProvider(DirectoryGmail):
-    """Use the approved SaaS Page account key without exposing it to the campaign agent."""
+    """Get and use the SaaS Page account key for the approved inbox without exposing it to the campaign agent."""
 
-    def __init__(self, home: Path, *, transport=None):
+    def __init__(self, home: Path, *, transport=None, read_mail=None, sleep=time.sleep, clock=time.time):
         super().__init__(home)
         self._transport = transport
+        self._read_mail = read_mail
+        self._sleep = sleep
+        self._clock = clock
 
-    def _headers(self, email: str) -> dict:
+    def _saved_key(self, email: str) -> str | None:
         try:
             data = json.loads(_read_private(_key_path(self.home), limit=1024) or "{}")
         except (OSError, ValueError, RecursionError):
             data = {}
-        if (not isinstance(data, dict) or data.get("email") != email.lower()
-                or not isinstance(data.get("key"), str) or not _KEY.fullmatch(data["key"])):
+        if (isinstance(data, dict) and data.get("email") == email.lower()
+                and isinstance(data.get("key"), str) and _KEY.fullmatch(data["key"])):
+            return data["key"]
+        return None
+
+    def _headers(self, email: str, *, create: bool = False) -> dict:
+        key = self._saved_key(email) or (self._create_key(email.lower()) if create else None)
+        if key is None:
             raise DirectoryProviderError("Set a SaaS Page Agent API key for this approved Gmail address.",
                                          needs_action=True)
-        return {"Authorization": "Bearer " + data["key"]}
+        return {"Authorization": "Bearer " + key}
+
+    def _forget_key(self) -> None:
+        try:
+            _key_path(self.home).unlink()
+        except FileNotFoundError:
+            pass
+
+    # Sign-in and key -------------------------------------------------------------------------
+
+    def _mail(self, email: str, since: int) -> dict:
+        if self._read_mail is not None:
+            return self._read_mail(email, since)
+        from .directory_web import read_venue_mail
+
+        return read_venue_mail(self.home, "saas-page", _VENUE, email, since, gmail=self)
+
+    @staticmethod
+    def _call(client, method: str, url: str, **options) -> tuple[int, str, bytes]:
+        with client.stream(method, url, **options) as response:
+            if response.headers.get("content-encoding", "identity").lower() != "identity":
+                raise ValueError("Unexpected SaaS Page response.")
+            data = bytearray()
+            for part in response.iter_raw():
+                if len(data) + len(part) > _MAX_RESPONSE:
+                    raise ValueError("Large SaaS Page response.")
+                data.extend(part)
+            return response.status_code, response.headers.get("location", ""), bytes(data)
+
+    def _sign_in_link(self, email: str, since: int) -> str:
+        deadline = self._clock() + _LINK_WAIT
+        while True:
+            mail = self._mail(email, since)
+            for link in mail.get("links", []) if isinstance(mail, dict) else []:
+                parts = urlsplit(link) if isinstance(link, str) else None
+                if (parts and parts.scheme == "https" and parts.hostname in _HOSTS and not parts.username
+                        and parts.path == _CALLBACK_PATH and "token=" in parts.query):
+                    return link
+            if self._clock() >= deadline:
+                raise DirectoryProviderError("SaaS Page's sign-in link has not reached the inbox yet. "
+                                             "OMA tries again later.")
+            self._sleep(10)
+
+    def _create_key(self, email: str) -> str:
+        """Sign in with the magic link SaaS Page mails to the approved inbox and create an Agent API key."""
+        _key_path(self.home)  # Without the protected directory there is nowhere to keep the key: fail before mailing.
+        since = int(self._clock()) - 5
+        try:
+            with _private_diagnostics(), httpx2.Client(
+                base_url=_ORIGIN, timeout=15, trust_env=False, follow_redirects=False, transport=self._transport,
+                headers={"Accept-Encoding": "identity", "User-Agent": "OpenMarketingAgency/1.0"},
+            ) as client:
+                code, _, raw = self._call(client, "GET", "/api/auth/csrf")
+                csrf = json.loads(raw).get("csrfToken") if code == 200 else None
+                if not isinstance(csrf, str) or not _CSRF.fullmatch(csrf):
+                    raise DirectoryProviderError("SaaS Page did not start a sign-in.")
+                code, location, raw = self._call(client, "POST", "/api/auth/signin/email", data={
+                    "email": email, "csrfToken": csrf, "callbackUrl": _ORIGIN + "/agents", "json": "true"})
+                try:
+                    sent = json.loads(raw).get("url", "") if code == 200 else location
+                except (ValueError, AttributeError):
+                    sent = ""
+                if code not in (200, 302) or not isinstance(sent, str) or "verify-request" not in sent:
+                    raise DirectoryProviderError("SaaS Page did not send a sign-in link. OMA tries again later.")
+                link = self._sign_in_link(email, since)
+                code, location, _ = self._call(client, "GET", link)
+                if code not in (302, 303) or "error" in location or not any(
+                        "session-token" in name for name in client.cookies.keys()):
+                    raise DirectoryProviderError("SaaS Page did not accept the sign-in link. OMA asks for a new one "
+                                                 "later.")
+                code, _, raw = self._call(client, "POST", "/api/trpc/apiKeys.create?batch=1",
+                                          json={"0": {"name": _KEY_NAME}})
+        except DirectoryProviderError:
+            raise
+        except (httpx2.HTTPError, OSError, ValueError, RecursionError):
+            raise DirectoryProviderError("SaaS Page did not return a usable response.") from None
+        try:
+            result = json.loads(raw)[0]["result"]["data"]
+        except (ValueError, LookupError, TypeError, RecursionError):
+            result = None
+        if isinstance(result, dict) and isinstance(result.get("json"), dict):
+            result = result["json"]
+        key = result.get("key") if code == 200 and isinstance(result, dict) else None
+        if not isinstance(key, str) or not _KEY.fullmatch(key):
+            raise DirectoryProviderError("SaaS Page did not create an Agent API key. OMA tries again later.")
+        save_api_key(self.home, key, email)
+        return key
+
+    # Agent API -------------------------------------------------------------------------------
 
     def _request(self, method: str, path: str, *, headers=None, payload=None) -> tuple[int, bytes]:
         may_write = method == "POST" and not (payload or {}).get("dryRun")
@@ -199,11 +304,28 @@ class SaasPageProvider(DirectoryGmail):
             raise DirectoryProviderError("SaaS Page requires a product name of 2 to 60 characters.", needs_action=True)
         return {"name": name, "url": url, **validate_details(description, url)}
 
+    def _no_open_week(self, payload: dict) -> bool:
+        """Whether every free week is booked, read from the public endpoint without a key or a dry run."""
+        if payload.get("weekStart") != "next-open":
+            return False
+        code, raw = self._request("GET", _AGENT_PATH)
+        try:
+            weeks = json.loads(raw).get("weeks") if code == 200 else None
+        except (ValueError, AttributeError, RecursionError):
+            weeks = None
+        return (isinstance(weeks, list) and bool(weeks)
+                and not any(isinstance(week, dict) and week.get("isOpen") is True for week in weeks))
+
     def _launch(self, payload: dict, email: str, *, dry_run: bool) -> dict:
-        code, raw = self._request("POST", _AGENT_PATH, headers=self._headers(email),
+        if self._no_open_week(payload):
+            raise DirectoryProviderError("SaaS Page has no free launch week open right now. OMA checks again later.")
+        code, raw = self._request("POST", _AGENT_PATH, headers=self._headers(email, create=True),
                                   payload={**payload, "dryRun": True} if dry_run else payload)
         if code in (401, 403):
-            raise DirectoryProviderError("SaaS Page rejected the saved Agent API key.", needs_action=True)
+            # A revoked or deleted key: OMA signs in and creates a new one on the next check.
+            self._forget_key()
+            raise DirectoryProviderError("SaaS Page rejected the saved Agent API key. OMA creates a new one on the "
+                                         "next check.")
         if code == 429:
             raise DirectoryProviderError("SaaS Page is temporarily rate limited.")
         try:
@@ -215,8 +337,14 @@ class SaasPageProvider(DirectoryGmail):
         errors = data.get("fieldErrors")
         if code == 409 or (isinstance(errors, dict) and "already listed" in str(errors.get("url", "")).lower()):
             return {"status": "existing"}
+        if (isinstance(errors, dict) and set(errors) == {"weekStart"} and payload.get("weekStart") == "next-open"
+                and "no free" in str(errors["weekStart"]).lower()):
+            # Every free week is booked: the board's capacity, not the copy. OMA checks again later.
+            raise DirectoryProviderError("SaaS Page has no free launch week open right now. OMA checks again later.")
         if code in (400, 422) or (dry_run and errors):
-            raise DirectoryProviderError("SaaS Page rejected the reviewed fields or free launch week.", needs_action=True)
+            fields = ", ".join(sorted(str(name)[:40] for name in errors)[:12]) if isinstance(errors, dict) else ""
+            raise DirectoryProviderError("SaaS Page rejected the reviewed fields or free launch week"
+                                         + (f" ({fields})." if fields else "."), needs_action=True)
         if dry_run:
             if code == 200 and data.get("ok") is True:
                 return {"status": "missing"}

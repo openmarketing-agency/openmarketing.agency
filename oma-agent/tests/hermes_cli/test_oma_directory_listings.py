@@ -538,12 +538,12 @@ def test_captcha_directories_wait_for_the_end_unless_the_person_opts_in(director
     assert directory_existing.check(home, "demo", ["openalternative-co"])[0].get("skipped") is None
 
 
-def test_a_saas_page_listing_lets_the_publisher_create_its_own_key(directory_campaign):
+def test_a_saas_page_listing_leaves_the_key_to_oma(directory_campaign):
     home, _ = directory_campaign
     body = publications._task_body("a" * 32, 1, directory_listing=True, listing_platform="saas-page")
-    assert "saaspa.ge/agents" in body and "launch-saas-page-key" in body and "directory-submit" in body
+    assert "creates the key" in body and "launch-saas-page-key" not in body and "directory-submit" in body
     other = publications._task_body("a" * 32, 1, directory_listing=True, listing_platform="curlship")
-    assert "saaspa.ge" not in other
+    assert "SaaS Page" not in other
 
 def _task_body(publication):
     with connect_closing(board="campaign-demo") as conn:

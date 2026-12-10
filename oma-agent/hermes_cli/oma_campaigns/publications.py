@@ -773,13 +773,8 @@ def _web_launch_body(publication_id: str, revision: int, platform: str, captcha:
 
 
 def _saas_page_key_setup() -> str:
-    tools = "hermes --run-module hermes_cli.oma_campaigns"
-    return (f"First check that OMA has the SaaS Page Agent API key with `{tools} launch-saas-page-key <email> "
-            "--check`, using the draft's account email. If it has none, sign in at https://www.saaspa.ge/auth/signin "
-            "in the browser with that email, open the magic link from "
-            f"`{tools} directory-inbox saas-page <email> --since <unix-time>`, create a key at "
-            f"https://www.saaspa.ge/agents and pass it on standard input to `{tools} launch-saas-page-key <email>`. "
-            "Never write the key anywhere else. Then ")
+    return ("OMA gets SaaS Page's Agent API key itself during delivery: it signs in with the magic link mailed to the "
+            "draft's email and creates the key, so don't sign in or create a key in the browser. ")
 
 
 def _pull_request_body(publication_id: str, revision: int) -> str:

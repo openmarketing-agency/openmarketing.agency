@@ -44,9 +44,19 @@ def workspace(tmp_path, monkeypatch):
     return home
 
 
-def _response(code, data):
+def _board(handler, open_week=True):
+    """Answer the public launch endpoint's open weeks, as OMA reads them before using the key."""
+    def receive(request):
+        if request.method == "GET" and request.url.path == "/api/agent/launch":
+            return _response(200, {"weeks": [{"weekStart": "2027-02-15", "freeRemaining": int(open_week),
+                                              "isOpen": open_week}]})
+        return handler(request)
+    return receive
+
+
+def _response(code, data, headers=None):
     content = data.encode() if isinstance(data, str) else json.dumps(data).encode()
-    return httpx2.Response(code, stream=httpx2.ByteStream(content))
+    return httpx2.Response(code, headers=headers, stream=httpx2.ByteStream(content))
 
 
 def test_free_submission_is_validated_and_stays_queued(workspace):
@@ -62,7 +72,7 @@ def test_free_submission_is_validated_and_stays_queued(workspace):
             return _response(200, {"ok": True})
         return _response(201, {"ok": True, "productUrl": PAGE, "weekStart": "2027-02-15", "status": "PENDING"})
 
-    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(receive))
+    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(_board(receive)))
     assert provider.status(URL, email=EMAIL, name=TITLE, description=TEXT) == {"status": "missing"}
     assert provider.submit(URL, EMAIL, TITLE, TEXT) == {
         "status": "queued", "submission_id": PUBLIC_ID, "launch_date": "2027-02-15",
@@ -99,20 +109,115 @@ def test_duplicate_and_wrong_mailbox_never_submit(workspace):
     calls = []
 
     def receive(request):
-        calls.append(json.loads(request.content))
-        return _response(409, {"ok": False})
+        if request.url.path == "/api/agent/launch":
+            calls.append(json.loads(request.content))
+            return _response(409, {"ok": False})
+        return _sign_in(request)
 
-    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(receive))
-    with pytest.raises(DirectoryProviderError, match="approved Gmail address"):
+    ticks = iter(range(0, 10_000, 50))
+    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(_board(receive)),
+                                read_mail=lambda *_: {"found": False}, sleep=lambda _: None,
+                                clock=lambda: 1_800_000_000 + next(ticks))
+    # The key saved for the approved inbox is never used for another one; OMA signs in for that inbox instead.
+    with pytest.raises(DirectoryProviderError, match="has not reached the inbox"):
         provider.submit(URL, "other@example.com", TITLE, TEXT)
     assert not calls
     assert provider.submit(URL, EMAIL, TITLE, TEXT) == {"status": "existing"}
     assert len(calls) == 1 and calls[0]["dryRun"] is True
 
 
+CSRF = "a" * 64
+LINK = f"{ORIGIN}/api/auth/callback/email?callbackUrl=https%3A%2F%2Fwww.saaspa.ge%2Fagents&token=t0k&email=new%40example.com"
+NEW_KEY = "sp_live_created_by_oma"
+
+
+def _sign_in(request, seen=None):
+    """SaaS Page's NextAuth email sign-in and its tRPC key route, as the live site answers them."""
+    if seen is not None:
+        seen.append((request.method, request.url.path))
+    path = request.url.path
+    if path == "/api/auth/csrf":
+        return _response(200, {"csrfToken": CSRF},
+                         {"set-cookie": f"__Host-next-auth.csrf-token={CSRF}%7Cx; Path=/; Secure"})
+    if path == "/api/auth/signin/email":
+        form = dict(httpx2.QueryParams(request.content.decode()))
+        assert form["csrfToken"] == CSRF and form["json"] == "true" and "csrf-token" in request.headers["cookie"]
+        return _response(200, {"url": f"{ORIGIN}/api/auth/verify-request?provider=email&type=email"})
+    if path == "/api/auth/callback/email":
+        return _response(302, "", {"location": f"{ORIGIN}/agents",
+                                   "set-cookie": "__Secure-next-auth.session-token=session; Path=/; Secure; HttpOnly"})
+    if path == "/api/trpc/apiKeys.create":
+        assert "session-token=session" in request.headers["cookie"]
+        assert json.loads(request.content) == {"0": {"name": "OMA"}}
+        return _response(200, [{"result": {"data": {"id": "k1", "key": NEW_KEY}}}])
+    raise AssertionError(path)
+
+
+def test_oma_signs_in_with_the_mailed_link_and_creates_its_own_key(workspace):
+    seen, launches = [], []
+
+    def receive(request):
+        if request.url.path == "/api/agent/launch":
+            launches.append(request.headers["authorization"])
+            return _response(200, {"ok": True})
+        return _sign_in(request, seen)
+
+    mail = iter([{"found": False}, {"found": True, "links": ["https://www.saaspa.ge/unsubscribe", LINK]}])
+    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(_board(receive)),
+                                read_mail=lambda *_: next(mail), sleep=lambda _: None, clock=lambda: 1_800_000_000)
+    assert provider.status(URL, email="new@example.com", name=TITLE, description=TEXT) == {"status": "missing"}
+    assert seen == [("GET", "/api/auth/csrf"), ("POST", "/api/auth/signin/email"),
+                    ("GET", "/api/auth/callback/email"), ("POST", "/api/trpc/apiKeys.create")]
+    assert launches == [f"Bearer {NEW_KEY}"]
+    # The key is kept privately and reused: the next check signs in no more.
+    assert provider._saved_key("new@example.com") == NEW_KEY
+    provider.status(URL, email="new@example.com", name=TITLE, description=TEXT)
+    assert len(seen) == 4 and launches == [f"Bearer {NEW_KEY}"] * 2
+
+
+def test_a_rejected_key_is_dropped_so_the_next_check_makes_a_new_one(workspace):
+    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(_board(lambda _: _response(401, {"ok": False}))))
+    with pytest.raises(DirectoryProviderError, match="creates a new one") as exc:
+        provider.submit(URL, EMAIL, TITLE, TEXT)
+    assert not exc.value.needs_action
+    assert provider._saved_key(EMAIL) is None
+
+
+def test_a_full_board_waits_without_signing_in_or_blocking(workspace):
+    seen = []
+
+    def receive(request):
+        seen.append(request.url.path)
+        return _response(422, {"ok": False, "fieldErrors": {"weekStart": ["No free launch spots in the next 12 weeks."]}})
+
+    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(_board(receive, open_week=False)))
+    with pytest.raises(DirectoryProviderError, match="no free launch week open") as exc:
+        provider.submit(URL, "new@example.com", TITLE, TEXT)
+    assert not exc.value.needs_action and not seen
+    # The same answer from a dry run (a week filled up in between) is also a wait, not a blocker.
+    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(_board(receive)))
+    with pytest.raises(DirectoryProviderError, match="no free launch week open") as exc:
+        provider.submit(URL, EMAIL, TITLE, TEXT)
+    assert not exc.value.needs_action and seen == ["/api/agent/launch"]
+
+
+def test_a_refused_sign_in_link_saves_no_key(workspace):
+    def receive(request):
+        if request.url.path == "/api/auth/callback/email":
+            return _response(302, "", {"location": f"{ORIGIN}/api/auth/error?error=Verification"})
+        return _sign_in(request)
+
+    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(_board(receive)),
+                                read_mail=lambda *_: {"found": True, "links": [LINK]}, sleep=lambda _: None,
+                                clock=lambda: 1_800_000_000)
+    with pytest.raises(DirectoryProviderError, match="did not accept the sign-in link"):
+        provider.submit(URL, "new@example.com", TITLE, TEXT)
+    assert provider._saved_key("new@example.com") is None and provider._saved_key(EMAIL) == KEY
+
+
 def test_ambiguous_write_without_an_id_fails_closed(workspace):
     replies = iter([_response(200, {"ok": True}), _response(201, {"ok": True, "productUrl": "https://other.example/product/x"})])
-    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(lambda _: next(replies)))
+    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(_board(lambda _: next(replies))))
     with pytest.raises(DirectoryProviderError, match="without a verifiable listing receipt") as exc:
         provider.submit(URL, EMAIL, TITLE, TEXT)
     assert exc.value.may_have_written
@@ -120,7 +225,7 @@ def test_ambiguous_write_without_an_id_fails_closed(workspace):
 
 def test_created_receipt_accepts_a_relative_product_url_and_stays_queued(workspace):
     replies = iter([_response(200, {"ok": True}), _response(201, {"data": {"url": "/product/" + PUBLIC_ID}})])
-    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(lambda _: next(replies)))
+    provider = SaasPageProvider(workspace, transport=httpx2.MockTransport(_board(lambda _: next(replies))))
     assert provider.submit(URL, EMAIL, TITLE, TEXT) == {"status": "queued", "submission_id": PUBLIC_ID}
 
 
