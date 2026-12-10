@@ -45,7 +45,7 @@ from .channels import ChannelSettingsError, read_channel_settings, update_channe
 from .custom_mcp import MCPCheckError, check_tools
 from . import integration_bindings as bindings
 from . import composio_status, external_mcp, managed_mcp, model_catalog, provider_auth
-from . import default_tools, previews, task_trace, wordpress_brand
+from . import chat_files, default_tools, previews, task_trace, wordpress_brand
 from .dashboard import request_local_dashboard
 from .errors import WorkspaceError, reply_with
 from .kanban_projection import progress_content, progress_task, progress_text, progress_timestamp
@@ -2873,6 +2873,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             default_tools.PATH: lambda: default_tools.serve(self),
             provider_auth.PATH: lambda: reply_with(self, lambda: provider_auth.update(
                 self.server.root.parent, self.read_update(1024))),
+            chat_files.PATH: lambda: reply_with(self, lambda: chat_files.save(
+                self.server.root.parent, self.read_update(chat_files.MAX_REQUEST))),
             "/workspace/analytics": self.post_analytics,
             "/workspace/documents/layout": self.post_document_layout,
             "/workspace/onboarding/start": self.post_onboarding,
