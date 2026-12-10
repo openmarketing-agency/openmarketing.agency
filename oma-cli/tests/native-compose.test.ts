@@ -48,6 +48,7 @@ test('native Compose configuration is console and optional browser only, with se
   expect(services.console.environment.OMA_WORKSPACE_DOCKER_BRIDGE).toBeUndefined();
   expect(services.console.volumes).toEqual([
     { type: 'bind', source: './.oma/console', target: '/app/data', bind: { create_host_path: false } },
+    { type: 'bind', source: './.oma/static', target: '/app/static', read_only: true, bind: { create_host_path: false } },
     { type: 'bind', source: './.oma/keys/gateway.key', target: '/run/oma-keys/gateway.key', read_only: true, bind: { create_host_path: false } },
     { type: 'bind', source: './.oma/keys/workspace.key', target: '/run/oma-keys/workspace.key', read_only: true, bind: { create_host_path: false } },
     { type: 'bind', source: './.oma/keys/app-manager.key', target: '/run/oma-keys/app-manager.key', read_only: true, bind: { create_host_path: false } },
@@ -94,7 +95,7 @@ test('Mac development publishes only the console on loopback and mounts the Exte
     OMA_WORKSPACE_URL: 'http://host.docker.internal:18643', OMA_APP_MANAGER_URL: 'http://host.docker.internal:8644',
     OMA_WORKSPACE_DOCKER_BRIDGE: '1', OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key' });
   expect(services.console.volumes.map((volume: { target: string; read_only?: boolean }) => [volume.target, volume.read_only])).toEqual([
-    ['/app/data', undefined], ['/run/oma-keys/gateway.key', true], ['/run/oma-keys/workspace.key', true], ['/run/oma-keys/app-manager.key', true], ['/run/oma-keys/incidents.key', true],
+    ['/app/data', undefined], ['/app/static', true], ['/run/oma-keys/gateway.key', true], ['/run/oma-keys/workspace.key', true], ['/run/oma-keys/app-manager.key', true], ['/run/oma-keys/incidents.key', true],
     ['/run/oma-keys/external-mcp-admin.key', true],
   ]);
 }));
