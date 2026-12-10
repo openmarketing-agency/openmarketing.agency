@@ -20,7 +20,7 @@ from agent.runtime_scope import bind_profile_scope
 from hermes_constants import get_hermes_home
 from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import connect_closing, write_txn
-from hermes_cli.oma_campaigns import account_choice, directory_ledger, platform_rules
+from hermes_cli.oma_campaigns import account_choice, directory_ledger, platform_rules, reply_targets
 from hermes_cli.oma_campaigns.directory_catalog import get_directory, has_captcha
 from hermes_cli.oma_campaigns.directory_routes import DIRECTORY_ROUTES
 from hermes_cli.oma_campaigns.launch_catalog import LAUNCH_KIND, SUBMISSION_KINDS, browser_launch, get_launch
@@ -183,6 +183,11 @@ def _view(row: sqlite3.Row) -> dict:
         **({"directory_terms_url": _directory_terms(draft)} if _directory_terms(draft) else {}),
         **({"directory_captcha": captcha} if (captcha := _directory_captcha(draft)) else {}),
         **({"person_step": step} if (step := _person_step(row)) else {}),
+        # What a reply answers (a post, a comment, a message or a review), whenever OMA can tell. The saved target
+        # itself stays exactly as approved.
+        **({"target_type": answers} if (answers := reply_targets.target_type(draft)) else {}),
+        # The campaign agent that wrote this revision; a reviewer's own edit keeps it.
+        **({"author": author} if (author := _column(row, "author")) else {}),
         **({"schedule_editable": True} if row["status"] in ("draft", "pending_approval") else {}),
     }
 
@@ -483,15 +488,15 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
             _publisher(home, config)
         if row is None:
             revision = 1
-            conn.execute("INSERT INTO publications (id, revision, status, created_at, updated_at, approved_at) "
-                         "VALUES (?, 1, ?, ?, ?, ?)",
-                         (item_id, status, at, at, at if automatic else None))
+            conn.execute("INSERT INTO publications (id, revision, status, created_at, updated_at, approved_at, author) "
+                         "VALUES (?, 1, ?, ?, ?, ?, ?)",
+                         (item_id, status, at, at, at if automatic else None, agent_id))
         else:
             revision = row["revision"] + 1
             conn.execute("UPDATE publications SET revision = ?, status = ?, updated_at = ?, approved_at = ?, "
                          "approved_by = NULL, task_id = NULL, claim_token = NULL, result = NULL, "
-                         "chosen_account = NULL, delivery_attempts = 0, retry_reason = NULL WHERE id = ?",
-                         (revision, status, at, at if automatic else None, item_id))
+                         "chosen_account = NULL, delivery_attempts = 0, retry_reason = NULL, author = ? WHERE id = ?",
+                         (revision, status, at, at if automatic else None, agent_id, item_id))
         conn.execute("UPDATE publications SET scheduled_at = ?, schedule_version = 1 WHERE id = ?",
                      (scheduled_at, item_id))
         conn.execute("INSERT INTO publication_revisions VALUES (?, ?, ?)", (item_id, revision, payload))
@@ -672,7 +677,8 @@ def _edited_draft(row: sqlite3.Row, revision: int, text: str, title: str | None)
             content.pop("title", None)
     if content == draft["content"]:
         raise PublicationError(422, "Change the wording before saving.")
-    return {**draft, "content": content}
+    # The writer's checks were for their own words, not the reviewer's.
+    return {**{key: value for key, value in draft.items() if key != "checks"}, "content": content}
 
 
 def _routed_listing(draft: dict) -> bool:

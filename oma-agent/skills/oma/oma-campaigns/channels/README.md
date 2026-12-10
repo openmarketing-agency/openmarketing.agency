@@ -10,7 +10,7 @@ Honor the user's exact destination and restrictions. If the request is draft-onl
 
 Read-only discovery can identify the account or site, but cannot establish write capability. Check what the connector supports for the exact action and target; the publisher verifies its access before writing. Do not inspect credentials or make a test write to resolve a destination.
 
-- **New posts and replies:** Save one explicit destination per publication (and the original target for a reply), with its exact go-live time in `scheduled_at` (see [When it goes live](../references/social-publishing.md#when-it-goes-live)). Read back the saved revision and let OMA route it. The publisher delivers only the assigned, approved revision unchanged through the authorized connector and records the verified URL or receipt. If OMA reports a pending decision, do not deliver around it.
+- **New posts and replies:** Save one explicit destination per publication (and the original target for a reply, with [what it answers](../references/social-publishing.md#what-a-reply-answers)), with its exact go-live time in `scheduled_at` (see [When it goes live](../references/social-publishing.md#when-it-goes-live)). Read back the saved revision and let OMA route it. The publisher delivers only the assigned, approved revision unchanged through the authorized connector and records the verified URL or receipt. If OMA reports a pending decision, do not deliver around it.
 - **Authorized live edits:** Apply only the requested changes and verify them without requesting new-publication approval.
 
 ## Solve it before asking a person
