@@ -144,6 +144,78 @@ def test_default_agent_sync_propagates_only_inherited_model_and_mcp(bundle, caps
     assert read_user_config_raw(worker_profile / "config.yaml")["model"] == "worker-model"
 
 
+@pytest.mark.parametrize("uses_composio", [True, False])
+def test_default_change_reaches_campaigns_with_saved_connections(bundle, capsys, uses_composio):
+    """Settings → model/key/Composio change: a campaign with its own `integration_connections`
+    still inherits the default model, credential and, only if it uses Composio tools, the router.
+    A pending Tools edit is never applied by a default-only sync."""
+    from agent.secret_scope import load_env_file
+    from hermes_cli.config import atomic_config_replace, read_user_config_raw
+    from hermes_cli.oma_campaigns.connection_state import routing_applied
+    from hermes_cli.oma_campaigns.source import read_mapping
+    from hermes_cli.oma_campaigns.sync import sync_agent
+
+    home, source, main = bundle
+    campaign = source / "campaigns/demo/config.yaml"
+    root_record = source / "agents/default/config.yaml"
+    root_record.parent.mkdir()
+    atomic_config_replace(root_record, {"id": "default", "name": "Default", "description": "Default agent",
+                                       "campaign_id": None})
+    key = "hacker-news"
+    connections: dict = {key: {"source": "external-mcp", "endpoint_id": "team"}}
+    if uses_composio:
+        connections["composio"] = {"source": "composio", "integrations": ["gmail"]}
+    integrations = [key, "gmail"] if uses_composio else [key]
+    atomic_config_replace(campaign, {**read_mapping(campaign), "integrations": integrations,
+                                     "integration_connections": connections})
+    model = {"default": "old-model", "provider": "custom", "api_key": "${MODEL_FIXTURE}"}
+
+    def router(url):
+        return {"url": url, "headers": {"x-api-key": "${COMPOSIO_API_KEY}"}}
+
+    atomic_config_replace(home / "config.yaml", {"model": model, "mcp_servers": {
+        "composio": router("https://backend.composio.dev/tool_router/old/mcp")}})
+    (home / ".env").write_text("MODEL_FIXTURE=old-key-fixture\nCOMPOSIO_API_KEY=old-composio-fixture\n",
+                               encoding="utf-8")
+    assert main(["install", "demo"]) == 0
+    capsys.readouterr()
+    owner_profile = home / "profiles/demo__orchestrator"
+
+    def native():
+        return read_user_config_raw(owner_profile / "config.yaml")
+
+    assert ("composio" in native()["mcp_servers"]) is uses_composio
+
+    def change_default(name):
+        url = f"https://backend.composio.dev/tool_router/{name}/mcp"
+        atomic_config_replace(home / "config.yaml", {"model": {**model, "default": f"{name}-model"},
+                                                     "mcp_servers": {"composio": router(url)}})
+        (home / ".env").write_text(f"MODEL_FIXTURE={name}-key-fixture\nCOMPOSIO_API_KEY={name}-composio-fixture\n",
+                                   encoding="utf-8")
+        assert sync_agent(home, "default")["updated_campaigns"] == ["demo"]
+        assert native()["model"]["default"] == f"{name}-model"
+        env = load_env_file(owner_profile / ".env")
+        assert env["MODEL_FIXTURE"] == f"{name}-key-fixture"
+        servers = native()["mcp_servers"]
+        assert f"oma-external-{key}" in servers
+        if uses_composio:
+            assert servers["composio"] == router(url)
+            assert env["COMPOSIO_API_KEY"] == f"{name}-composio-fixture"
+        else:
+            assert "composio" not in servers
+            assert "COMPOSIO_API_KEY" not in env
+
+    change_default("new")
+
+    # A pending Tools edit (saved, not yet applied) stays pending; inherited settings still follow.
+    pending = {**read_mapping(campaign), "integration_connections": {key: None, **(
+        {"composio": connections["composio"]} if uses_composio else {})}}
+    atomic_config_replace(campaign, pending)
+    assert not routing_applied(read_mapping(campaign))
+    change_default("third")
+    assert not routing_applied(read_mapping(campaign))
+
+
 @pytest.mark.parametrize("sync_scope", ["default", "campaign", "agent"])
 def test_inherited_credentials_seed_and_rotate_without_overwriting_overrides(bundle, capsys, sync_scope):
     from agent.secret_scope import load_env_file
