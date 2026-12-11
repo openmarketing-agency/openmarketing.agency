@@ -7,7 +7,7 @@ import pytest
 
 DEMO_AGENTS = ("demo__orchestrator", "demo__worker", "demo__publisher")
 # The demo plan already has its flow, so OMA queues no "write the plan flow" card on the demo board.
-DEMO_FLOW = "flow: {phases: [{name: Research, steps: [{title: Evidence, agent: worker, glyph: baseline}]}], goal: Measure demand.}\n"
+DEMO_FLOW = "flow: {steps: [{title: Evidence, text: Reviews the evidence of demand., agent: worker, glyph: baseline}], goal: Measure demand.}\n"
 
 
 @pytest.fixture

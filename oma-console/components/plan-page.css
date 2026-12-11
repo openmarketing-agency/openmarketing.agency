@@ -1,0 +1,130 @@
+/* The campaign's full plan (components/plan-design.tsx, lib/plan-library.tsx): the goal, numbered phases of step
+   cards, then notes. Harbor surfaces: raised white cards, tinted phase headers, soft wells. */
+
+.pp { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pp-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+.pp-status { display: inline-flex; align-items: center; gap: 7px; color: var(--ds-muted); font-size: 13.5px; font-weight: 700; }
+.pp-status svg { animation: pp-spin 1s linear infinite; }
+@keyframes pp-spin { to { transform: rotate(360deg); } }
+
+.pp-page { display: flex; flex-direction: column; gap: 20px; min-width: 0; color: var(--ds-ink); }
+.pp-page h3 { margin: 0; font-family: var(--ds-display); font-size: 19px; font-weight: 800; line-height: 1.25; letter-spacing: -0.015em; }
+.pp-page a { color: var(--ds-link); }
+
+/* The goal: a sky hero with the lighthouse. */
+.pp-goals {
+  position: relative; overflow: hidden; display: flex; align-items: center; gap: 24px; padding: 22px 26px;
+  border-radius: 24px; background: linear-gradient(135deg, var(--harbor-top) 0%, var(--harbor) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -3px 0 rgba(10, 37, 48, 0.05), 0 18px 30px -26px var(--harbor-shade), 0 0 0 1px rgba(10, 37, 48, 0.04);
+}
+.pp-goals > img { flex: none; width: auto; height: 104px; margin-right: 4px; filter: drop-shadow(0 10px 12px rgba(10, 37, 48, 0.18)); }
+.pp-goals-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
+.pp-page .pp-eyebrow {
+  display: inline-flex; margin: 0; font-family: inherit; line-height: 1; align-self: flex-start; align-items: center; gap: 6px; height: 26px; padding: 0 11px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.75); color: #1d5a66; font-size: 12.5px; font-weight: 800; letter-spacing: 0.02em;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.04), 0 0 0 1px rgba(10, 37, 48, 0.05);
+}
+.pp-aim { max-width: 780px; margin: 0; font-family: var(--ds-display); font-size: 21px; font-weight: 800; line-height: 1.3; letter-spacing: -0.015em; }
+.pp-aim-detail { max-width: 780px; margin: 0; color: #24505b; font-size: 14.5px; line-height: 1.55; }
+.pp-goal-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 20px; font-size: 16px; font-weight: 700; line-height: 1.45; }
+
+/* A phase: a raised card with a tinted header carrying its number, timing and crew. */
+.pp-phase {
+  overflow: hidden; display: flex; flex-direction: column; min-width: 0; border-radius: 24px; background: #fff;
+  box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.05), 0 22px 34px -28px rgba(10, 37, 48, 0.5), 0 2px 6px -3px rgba(10, 37, 48, 0.1), inset 0 -3px 0 rgba(10, 37, 48, 0.04);
+}
+.pp-phase-head {
+  display: flex; align-items: center; gap: 14px; padding: 16px 20px;
+  background: linear-gradient(180deg, var(--harbor-top) 0%, color-mix(in srgb, var(--harbor-top) 55%, #fff) 100%);
+  box-shadow: inset 0 -1px 0 rgba(10, 37, 48, 0.06);
+}
+.pp-num {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 14px;
+  background: linear-gradient(180deg, var(--harbor) 0%, var(--harbor-deep) 100%); color: var(--ds-ink);
+  font-family: var(--ds-display); font-size: 19px; font-weight: 800;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), inset 0 -3px 5px rgba(10, 37, 48, 0.1), 0 8px 12px -8px var(--harbor-shade);
+}
+.pp-phase-title { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.pp-phase-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--ds-muted); font-size: 13px; font-weight: 700; }
+.pp-phase-meta i { font-style: normal; opacity: 0.6; }
+.pp-phase-head .ds-crew { flex: none; }
+
+/* The phase's steps as cards: two to a row when there is room, in plan order. */
+.pp-cards {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 12px;
+  margin: 0; padding: 16px; list-style: none;
+}
+.pp-cards[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+.pp-card {
+  display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px 16px 14px; border-radius: 18px;
+  background: #fcfbf9; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.06), inset 0 -2px 0 rgba(10, 37, 48, 0.03);
+}
+.pp-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.pp-card-head h4 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 16px; font-weight: 800; line-height: 1.35; }
+.pp-idx {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 6px;
+  border-radius: 8px; background: #fff; color: var(--ds-muted); font-size: 12px; font-weight: 800;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 0 0 1px rgba(10, 37, 48, 0.08);
+}
+.pp-when {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border-radius: 999px; white-space: nowrap;
+  background: linear-gradient(180deg, #e8f8fb 0%, #d3f2f6 100%); color: #1d5a66; font-size: 12px; font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -2px 0 rgba(10, 37, 48, 0.04), 0 0 0 1px rgba(10, 37, 48, 0.03);
+}
+.pp-lead { margin: 0; color: var(--ds-body); font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.pp-lead > .pp-idx { margin-right: 8px; vertical-align: 1px; }
+/* An odd last step takes the whole row rather than leaving a hole. */
+.pp-card:last-child:nth-child(odd):not(:first-child) { grid-column: 1 / -1; }
+
+/* What a step delivers and its fallback: small icon rows under a hairline, not boxes. */
+.pp-facts { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 10px 0 0; border-top: 1px dashed #e6e0d6; list-style: none; }
+.pp-facts > li { display: flex; align-items: flex-start; gap: 9px; color: var(--ds-body); font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.pp-facts b { color: var(--ds-ink); font-weight: 800; }
+.pp-fact-icon {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; margin-top: -1px;
+  border-radius: 7px; background: #eef1f3; color: #3e5560;
+}
+.pp-facts > li[data-label="output"] .pp-fact-icon { background: #dff4e7; color: #1f6b45; }
+.pp-facts > li[data-label="fallback"] .pp-fact-icon { background: #fff1c8; color: #8a6a10; }
+
+.pp-who { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 2px; }
+.pp-who > span {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 3px; border-radius: 999px;
+  background: #fff; color: var(--ds-body); font-size: 13px; font-weight: 700;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.04), 0 2px 5px -3px rgba(10, 37, 48, 0.3), 0 0 0 1px rgba(10, 37, 48, 0.06);
+}
+
+/* Notes: scope, rules, measures and hand-offs, as soft cards with a tone icon. */
+.pp-notes {
+  display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border-radius: 22px; background: #fff;
+  box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.05), 0 16px 26px -24px rgba(10, 37, 48, 0.5), inset 0 -3px 0 rgba(10, 37, 48, 0.04);
+}
+.pp-notes-head { display: flex; align-items: center; gap: 10px; }
+.pp-notes-head h3 { font-size: 17px; }
+.pp-notes-icon {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 11px;
+  background: #eef1f3; color: #3e5560; box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.6), inset 0 -2px 4px rgba(10, 37, 48, 0.08);
+}
+.pp-notes[data-tone="info"] .pp-notes-icon { background: #dcebff; color: #2f63a8; }
+.pp-notes[data-tone="warning"] .pp-notes-icon { background: #fff1c2; color: #8a6a10; }
+.pp-notes[data-tone="success"] .pp-notes-icon { background: #c4f0d5; color: #1f6b45; }
+.pp-notes ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; color: var(--ds-body); font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.pp-notes li { position: relative; padding-left: 18px; }
+.pp-notes li::before {
+  content: ""; position: absolute; top: 9px; left: 2px; width: 8px; height: 8px; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff0bf 0%, #ffe18e 52%, #f4cc5e 100%); box-shadow: 0 0 0 1.5px #fff, 0 1px 2px rgba(10, 37, 48, 0.2);
+}
+
+.pp-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.pp-row > div { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+/* Side by side, the last section of each column stretches so both end level. */
+.pp-row > div > :last-child { flex: 1; }
+@media (max-width: 760px) {
+  .pp-row { grid-template-columns: minmax(0, 1fr); }
+  .pp-goals { flex-direction: column-reverse; align-items: flex-start; padding: 18px; }
+  .pp-goals > img { height: 72px; }
+  .pp-aim { font-size: 18px; }
+  .pp-phase-head { flex-wrap: wrap; padding: 14px 16px; }
+  .pp-cards { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .pp-status svg { animation: none; } }

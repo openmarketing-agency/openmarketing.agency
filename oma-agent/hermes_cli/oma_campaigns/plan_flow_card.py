@@ -20,21 +20,25 @@ AUTHOR = "oma-plan-flow"
 CLI = "hermes --run-module hermes_cli.oma_campaigns"
 _CLOSED = {"done", "archived"}
 
+# Part of the card's key: a flow in an earlier format gets one new card, even for a plan already asked about.
+FORMAT = "loop"
+
 _BODY = "\n".join([
-    "The campaign's Plan tab animates a short flow of the plan so a person understands it without reading the long "
-    "plan text. This campaign has no flow for its current plan yet.",
+    "The campaign's Plan tab animates what the campaign does, so a person understands it at a glance without "
+    "reading the long plan text. This campaign has no flow in the current format for its plan yet.",
     "",
     "1. Load `references/plan-flow.md` with `skill_view` in `oma-campaigns` and follow it.",
     f"2. Run `{CLI} plan-tools` to read the goals, the plan, its flow, the tools and the revision values. If it "
     "already shows a flow for this plan, close this card.",
-    "3. Write the flow from them as an overview: the plan's phases, with one card for each thing the plan makes or "
-    "does (as many as it needs). A card is a two- or three-word title, its agent (the role part of the agent id, "
-    "or `you` for a person's step), the campaign tool that does it or a step icon, and the plan items it stands "
-    "for; then the goal in one short sentence. Add nothing the plan doesn't say.",
+    "3. Write what the campaign does as its main loop, not the plan in detail: usually four to six cards in the "
+    "order the work happens. Each card is a two- or three-word title, one plain line on what that step does, its "
+    "agent (the role part of the agent id, or `you` for a person's step), the campaign tool that does it or a step "
+    "icon, how often it happens, what it hands to the next card, and the plan items it stands for. Add the loop "
+    "label if the work repeats, then the goal in one short sentence. No phases; add nothing the plan doesn't say.",
     f"4. Write `{{\"flow\": {{...}}}}` to a file and run `{CLI} plan-save --reviewed <tools_digest> --revision "
     "<plans_revision> < <file>`. If it refuses the flow, fix the field it names and save again; if it says the "
     "plan changed, run plan-tools again.",
-    "Don't change the goals or plan steps on this card. Reply with the flow's phases and card titles.",
+    "Don't change the goals or plan steps on this card. Reply with the card titles.",
 ])
 
 
@@ -64,7 +68,7 @@ def queue_flow_card(conn: sqlite3.Connection, campaign: dict, board: str) -> str
         conn, board=board, assignee=orchestrator, created_by=AUTHOR,
         title="Write the plan flow for the Plan tab", body=_BODY,
         user_summary="Turn the campaign plan into the short flow its Plan tab shows.", workspace_kind="scratch",
-        idempotency_key=f"{AUTHOR}:{campaign.get('id')}:{_digest([campaign.get('goals'), campaign.get('plans')])}")
+        idempotency_key=f"{AUTHOR}:{FORMAT}:{campaign.get('id')}:{_digest([campaign.get('goals'), campaign.get('plans')])}")
 
 
 def ask_for_flow(home: Path, campaign: dict, board: str) -> None:

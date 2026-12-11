@@ -125,7 +125,7 @@ const campaignIntegration = z.object({ id: workspaceId, name: z.string(), slug: 
 const campaign = record.extend({
   playbookId: z.string(), version: z.string(), orchestrator: z.string(), agentIds: strings,
   goals: strings, plans: strings, board: z.string(),
-  /** The plan's short flow, as the team lead saved it; read with `parsePlanFlow`, which refuses a malformed one. */
+  /** The plan's short flow, as the team lead saved it; read with `readSavedPlanFlow`, which refuses a malformed one. */
   flow: z.unknown().optional(),
   integrationConfigInvalid: z.boolean().optional(),
   requiredIntegrations: z.array(campaignIntegration).optional(),

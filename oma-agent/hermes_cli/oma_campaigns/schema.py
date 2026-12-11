@@ -9,28 +9,15 @@ from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 from referencing import Registry, Resource
 
 KINDS = ("brand", "playbook", "campaign", "agent", "publication")
-# A plan flow saved before the overview format carried a scope, notes, step text, hand-offs and a goal with measures.
-_RETIRED_FLOW_KEYS = frozenset({"scope", "notes"})
-_RETIRED_STEP_KEYS = frozenset({"text", "handoff", "repeat", "milestone", "chips"})
 
 
 def retired_flow_field(flow: object) -> str | None:
-    """Where a saved plan flow is in the format before the overview, such as ``flow.phases.0.steps.0``."""
-    if not isinstance(flow, dict):
-        return None
-    if _RETIRED_FLOW_KEYS & flow.keys() or isinstance(flow.get("goal"), dict):
-        return "flow"
-    phases = flow.get("phases") if isinstance(flow.get("phases"), list) else []
-    for phase_index, phase in enumerate(phases):
-        steps = phase.get("steps") if isinstance(phase, dict) and isinstance(phase.get("steps"), list) else []
-        for step_index, step in enumerate(steps):
-            if isinstance(step, dict) and _RETIRED_STEP_KEYS & step.keys():
-                return f"flow.phases.{phase_index}.steps.{step_index}"
-    return None
+    """Where a saved plan flow is in an earlier format, grouped in phases (``flow``), or None."""
+    return "flow" if isinstance(flow, dict) and "phases" in flow else None
 
 
 def retired_flow(flow: object) -> bool:
-    """Whether a saved plan flow is in the format before the overview; the team lead is asked for a new one."""
+    """Whether a saved plan flow is in an earlier format; the team lead is asked for a new one."""
     return retired_flow_field(flow) is not None
 
 

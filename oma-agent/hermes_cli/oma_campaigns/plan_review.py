@@ -131,8 +131,9 @@ def _revised(payload: object) -> tuple[list[str] | None, dict | None]:
     if flow is not None and not isinstance(flow, dict):
         raise ValueError("flow must be an object; see the plan flow format in the oma-campaigns skill.")
     if (field := retired_flow_field(flow)) is not None:
-        raise ValueError(f"invalid OMA campaign {field} (additionalProperties): a card is a title, an agent and a "
-                         "tool or glyph, with no text or hand-off; the goal is one sentence.")
+        raise ValueError(f"invalid OMA campaign {field} (additionalProperties): a flow has no phases; it is a few "
+                         "`steps` (the campaign's main loop), each with a title, one line of text, an agent and a "
+                         "tool or glyph, then the one-sentence goal.")
     return plans, flow
 
 

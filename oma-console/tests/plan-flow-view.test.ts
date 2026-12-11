@@ -29,49 +29,61 @@ test("names the flow's roles after the campaign's agents, with the coordinator a
   assert.deepEqual(agents.publisher, { label: "Publisher", face: "Publisher" });
 });
 
-test("draws an overview: each card is just its icon, a short title and who does it; then the goal", () => {
+test("draws what the campaign does: a card per step saying what it does, who and how often, with hand-offs and the goal", () => {
   const html = renderToStaticMarkup(createElement(PlanFlowView, {
     flow, plans, agents: flowAgents(agentIds, "technical-seo__orchestrator"),
     tools: Object.fromEntries(tools.map((tool) => [tool.id, { name: tool.name, slug: tool.slug }])),
   }));
   // Drawn finished before the run starts, so the page reads without motion.
-  assert.match(html, /<section class="pf" data-state="still" data-columns="3" aria-label="How the plan runs">/);
-  assert.equal(html.match(/class="pf-card"/g)?.length, 9);
-  assert.deepEqual([...html.matchAll(/<div class="pf-lane"[^>]*><b>([^<]+)<\/b><span>([^<]+)<\/span>/g)].map((m) => `${m[1]} · ${m[2]}`),
-    ["Baseline · Weeks 0–2", "Fix · Weeks 2–6", "Keep healthy · Week 6 on"]);
-  assert.deepEqual([...html.matchAll(/<b class="pf-title">([^<]+)<\/b>/g)].map((m) => m[1]), [
-    "Search Console", "Speed and crawl", "Fix list", "Write fixes", "Pull request", "Merge and deploy", "Verify live", "Weekly check", "Review",
-  ]);
+  assert.match(html, /<section class="pf" data-state="still" data-columns="3" aria-label="What the campaign does">/);
+  assert.equal(html.match(/class="pf-card"/g)?.length, 6);
+  assert.match(html, /<b class="pf-title">Search Console<\/b><span class="pf-text">Connects the site&#x27;s property and reads what Google indexes\.<\/span>/);
+  assert.match(html, /<span class="pf-chips"><span class="pf-chip">First<\/span><\/span>.*?<span class="pf-agent"><span class="ds-avatar"[^>]*title="Team lead"[^>]*>.*?<\/span><b>Team lead<\/b><\/span>/);
   // A tool's logo is the tile (the design system's own GitHub mark); a step without one gets its stage's icon.
   assert.match(html, /<span class="pf-tile" data-tool=""><img src="\/design-system\/logos\/github\.svg/);
   assert.match(html, /<span class="pf-tile" data-stage="plan"><svg/);
-  // Who does it is a face, named for screen readers; the person's step stands out.
-  assert.match(html, /<button type="button" class="pf-card" data-person=""[^>]*aria-label="Merge and deploy, You"/);
-  assert.match(html, /aria-label="Speed and crawl, Technical auditor"/);
-  assert.match(html, /aria-label="Search Console, Team lead"/);
-  assert.match(html, /<li class="pf-goal"[^>]*>.*?<small>Goal<\/small><b>Searchers reach fast, indexed pages that lead to sign-ups\.<\/b>/);
-  // No descriptions, pills, badges or tags to read.
-  assert.doesNotMatch(html, /pf-pill|pf-badge|pf-chips|pf-measures|pf-scope|pf-notes/);
+  // The person's step stands out and says You.
+  assert.match(html, /<button type="button" class="pf-card" data-person=""[^>]*aria-label="Merge and deploy\. You review, merge and deploy\. The team never does\.\. You\. Per fix"/);
+  assert.deepEqual([...html.matchAll(/<span class="pf-pill"[^>]*>(?:<svg.*?<\/svg>)?([^<]+)<\/span>/g)].map((m) => m[1]),
+    ["Index data", "Findings", "Fixes", "Pull request", "Release", "Next week"]);
+  assert.match(html, /<div class="pf-goal"[^>]*>.*?<small>Goal<\/small><b>Searchers reach fast, indexed pages that lead to sign-ups\.<\/b>/);
   // Nothing is open until a card is chosen; there is nothing to replay before a run.
   assert.doesNotMatch(html, /class="pf-detail"|class="pf-play"/);
 });
 
-test("shows the flow on the Plan tab in place of the written steps and goals, and falls back when it doesn't read", () => {
+test("shares the tile between the tools a step goes out on", () => {
+  const channels: PlanFlow = { goal: "Grow.", steps: [{ title: "Channels", text: "Approved posts go out on four networks.", agent: "publisher",
+    tool: ["linkedin", "youtube", "instagram", "x"], when: "On approval" }] };
+  const html = renderToStaticMarkup(createElement(PlanFlowView, { flow: channels, plans: [], agents: {}, tools: {} }));
+  assert.match(html, /<span class="pf-tile" data-tool="" data-count="4">/);
+});
+
+test("shows the flow on the Plan tab, and falls back when it doesn't read", () => {
   const campaign = {
     id: "technical-seo", orchestrator: "technical-seo__orchestrator", description: "Make the site crawlable.",
     goals: ["A long goal paragraph."], plans, requiredIntegrations: tools, flow,
   };
   const html = renderToStaticMarkup(createElement(CampaignPlan, { campaign, agentIds, original: null }));
-  assert.match(html, /<h2 id="pln-steps">How it runs<\/h2><span>Open a step to see who does it and that part of the plan\.<\/span>/);
+  assert.match(html, /<h2 id="pln-steps">What it does<\/h2><span>The campaign at a glance\. Open a step to see that part of the plan\.<\/span>/);
   assert.match(html, /class="pf"/);
-  assert.doesNotMatch(html, /pln-callout|pln-step"/);
   // The tools list stays.
   assert.match(html, /GitHub<\/li>/);
 
+  // A flow saved in an earlier format, with phases, still draws: one card per phase.
+  const short = flow.steps.map((step) => ({ ...step, text: undefined }));
+  const old = { goal: { text: flow.goal, measures: ["Pages"] }, scope: "Older format.", phases: [
+    { name: "Baseline", when: "Weeks 0-2", steps: short.slice(0, 3) }, { name: "Keep healthy", steps: short.slice(3) },
+  ] };
+  const older = renderToStaticMarkup(createElement(CampaignPlan, { campaign: { ...campaign, flow: old }, agentIds, original: null }));
+  assert.equal(older.match(/class="pf-card"/g)?.length, 2);
+  assert.match(older, /<b class="pf-title">Baseline<\/b><span class="pf-text">Search Console, Site audit and Fix list\.<\/span>/);
+  assert.doesNotMatch(older, /Older format/);
+
   const broken = renderToStaticMarkup(createElement(CampaignPlan, {
-    campaign: { ...campaign, flow: { phases: "not a list" } }, agentIds, original: null,
+    campaign: { ...campaign, flow: { steps: "not a list" } }, agentIds, original: null,
   }));
   assert.doesNotMatch(broken, /class="pf"/);
-  assert.match(broken, /pln-callout/);
-  assert.match(broken, /14 steps, in the order the team works/);
+  // The whole plan still shows below.
+  assert.match(broken, /The plan in full/);
+  assert.equal(broken.match(/class="pp-card"/g)?.length, 14);
 });
