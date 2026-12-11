@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { documentLibrary, swatch } from "../lib/document-library";
 import { RecordCover } from "../components/record-cover";
 import { DesignedDocument, DocumentDesignFallback } from "../components/designed-document";
-import { DocumentLayoutValidationError, documentHash, documentLayoutPrompt, generateDocumentLayout, readDocumentLayout, validateDocumentLayout } from "../lib/server/document-layout";
+import { brandAgentLayoutPrompt, brandAgentMessage, DocumentLayoutValidationError, documentHash, documentLayoutPrompt, generateDocumentLayout, readDocumentLayout, validateDocumentLayout, type DesignEvent } from "../lib/server/document-layout";
 import spec from "../lib/server/document-library.spec.json";
 
 const markdown = "# Fernway\n\nPrimary #2F5D50 and cream #F4EDE1.\n\n## Voice\n\nWarm and precise. See [guide][1].\n\n[1]: https://example.com/brand\n";
@@ -62,6 +62,8 @@ test("accepts distinct model compositions using the same component schema as the
   }
   assert.deepEqual(spec, JSON.parse(JSON.stringify(documentLibrary.toSpec())));
   assert.ok(documentLayoutPrompt.length < 32_000);
+  assert.ok(brandAgentLayoutPrompt.length < 32_000);
+  assert.match(brandAgentLayoutPrompt, /read_brand_file/);
   assert.match(documentLayoutPrompt, /ColorSwatches\(colors:/);
   assert.match(documentLayoutPrompt, /Steps\(items:/);
   assert.match(documentLayoutPrompt, /ComparisonBars\(title:/);
@@ -275,16 +277,18 @@ test("streams the page as the agent writes it, retries one invalid draft, and sa
     PRAGMA user_version = 9;`);
   old.close();
 
-  const requests: { prompt: string; message: string; previous?: string }[] = [];
+  const requests: { prompt: string; message: string; previous?: string; brand?: string }[] = [];
   let agentUnavailable = false;
   let endEarly = false;
   let olderAgent = false;
+  let rejectBrand = false;
+  const brandReads: { path: string; text: string }[] = [];
   const redesignDrafts: string[] = [];
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
     requests.push(JSON.parse(body));
-    if (olderAgent && requests.at(-1)?.previous) {
+    if ((olderAgent && requests.at(-1)?.previous) || (rejectBrand && requests.at(-1)?.brand)) {
       response.writeHead(422, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ message: "Check the document layout request." }));
       return;
@@ -294,6 +298,7 @@ test("streams the page as the agent writes it, retries one invalid draft, and sa
       response.end(JSON.stringify({ type: "error", status: 503, message: "The model is unavailable." }) + "\n");
       return;
     }
+    if (requests.at(-1)?.brand) for (const read of brandReads) response.write(JSON.stringify({ type: "read", ...read }) + "\n");
     const isRepair = requests.at(-1)?.prompt.includes("Correct the following validation issue");
     const draft = redesignDrafts.shift() ?? (olderAgent && isRepair ? composedProgram : requests.length === 2 || endEarly ? program : reader);
     const half = Math.floor(draft.length / 2);
@@ -408,6 +413,49 @@ test("streams the page as the agent writes it, retries one invalid draft, and sa
     });
     assert.ok(references.every(Boolean));
     assert.notEqual(references[0], references[1]);
+  });
+
+  await t.test("a brand page is designed from the files the agent reads, and saved layouts stay grounded in them", async () => {
+    const source = markdown + "\n\n";
+    const accent = composedProgram.replace('{name: "Cream", hex: "#F4EDE1"}', '{name: "Cream", hex: "#F4EDE1"}, {name: "Accent", hex: "#C8553D"}');
+    const config = "id: fernway\nknowledge_base_file: knowledge-base.md\npalette:\n  accent: \"#C8553D\"\n";
+    assert.doesNotMatch(validateDocumentLayout(accent, source), /#C8553D/, "a color only in config.yaml is dropped without its evidence");
+    brandReads.push({ path: "config.yaml", text: config });
+    redesignDrafts.push(accent);
+    const before = requests.length;
+    const events: DesignEvent[] = [];
+    const layout = await generateDocumentLayout("owner", source, (event) => events.push(event), true, undefined, "brand", "fernway");
+    brandReads.length = 0;
+    assert.equal(layout.source, accent);
+    const [call] = requests.slice(before);
+    assert.equal(requests.length - before, 1);
+    assert.equal(call.brand, "fernway");
+    assert.equal(call.message, brandAgentMessage);
+    assert.ok(call.prompt.startsWith(brandAgentLayoutPrompt));
+    assert.doesNotMatch(call.prompt, /Warm and precise/, "the Markdown is read by the agent, not sent in the prompt");
+    assert.deepEqual(events.filter(({ type }) => type === "read"), [{ type: "read", path: "config.yaml" }]);
+    assert.equal(layout.generation?.userMessage, brandAgentMessage);
+    // The saved design is re-validated on every read against the Markdown plus the files the agent read.
+    assert.equal(readDocumentLayout("owner", source).layout?.source, accent);
+    const saved = getDb().prepare("SELECT evidence FROM document_layouts WHERE user_id = ? AND content_hash = ?").get("owner", documentHash(source));
+    assert.deepEqual(JSON.parse(String(saved?.evidence)), [{ path: "config.yaml", text: config }]);
+  });
+
+  await t.test("an agent without brand tools designs the brand page from its Markdown", async () => {
+    const source = markdown + "\n\n\n";
+    rejectBrand = true;
+    try {
+      redesignDrafts.push(composedProgram);
+      const before = requests.length;
+      const layout = await generateDocumentLayout("owner", source, undefined, true, undefined, "brand", "fernway");
+      assert.equal(layout.source, composedProgram);
+      const calls = requests.slice(before);
+      assert.deepEqual(calls.map(({ brand, message }) => [brand, message]), [["fernway", brandAgentMessage], [undefined, source]]);
+      assert.ok(calls[1].prompt.startsWith(documentLayoutPrompt));
+      assert.equal(layout.generation?.userMessage, source);
+    } finally {
+      rejectBrand = false;
+    }
   });
 
   await t.test("a save failure preserves the prior layout and never asks the model to repair a valid draft", async () => {
