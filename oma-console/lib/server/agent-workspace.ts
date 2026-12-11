@@ -1155,6 +1155,26 @@ export async function editWorkspacePublication(id: string, item: string,
   return result.data;
 }
 
+/** Deletes a publication that hasn't gone out, with its publisher card, so it never goes out. */
+export async function deleteWorkspacePublication(id: string, item: string, body: { revision: number; approver: string }) {
+  if (!publicationId.safeParse(item).success) throw new WorkspaceRequestError(404, "Publication not found.");
+  let reply: unknown;
+  try {
+    reply = await workspaceRequest(`${publicationsPath(id)}/${item}/delete`, body, "POST");
+  } catch (error) {
+    // An agent from before deleting existed doesn't know the request.
+    if (error instanceof WorkspaceRequestError && error.status === 404 && error.message === "Unknown workspace request.") {
+      throw new WorkspaceRequestError(501, "Update oma-agent to delete drafts: restart OMA, then try again.");
+    }
+    throw error;
+  }
+  const result = z.object({ id: z.string(), revision: z.number(), deleted: z.literal(true) }).safeParse(reply);
+  if (!result.success || result.data.id !== item || result.data.revision !== body.revision) {
+    throw new WorkspaceRequestError(502, "The agent workspace returned an invalid publication update.");
+  }
+  return result.data;
+}
+
 /** Answers a listing's questions; the agent queues the same copy again as the next revision. */
 export async function answerWorkspacePublication(id: string, item: string,
   body: { revision: number; approver: string; answers: Record<string, string> }) {

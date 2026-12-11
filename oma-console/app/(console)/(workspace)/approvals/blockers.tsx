@@ -24,6 +24,7 @@ import { ListingPassword, ListingSignIn } from "./listing-account";
 import { ListingQuestions } from "./listing-questions";
 import { LiveBrowser } from "./live-browser";
 import { markAsked } from "./asked";
+import { canDelete, DeletePublication } from "./delete-publication";
 import { entryKey, isSubmission, issueTitle, type Entry } from "./queue";
 import { sendDraftNote } from "./send-note";
 
@@ -162,6 +163,9 @@ export function PublicationBlocker({ entry, head, onDone }: { entry: Entry; head
           return true;
         }} />
     </>}
+    {canDelete(publication) && <div className="ap-acts">
+      <DeletePublication campaignId={campaignId} publication={publication} className="cb wh q-cush ml" onDone={onDone} onError={setError} />
+    </div>}
     {error && <p className="ds-problem" role="alert">{error}</p>}
     <Technical lines={[`Publication ${id}, revision ${revision}, on ${directory}`,
       publication.account.id ? `Account ${publication.account.id}` : "",

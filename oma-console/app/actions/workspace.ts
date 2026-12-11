@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/dal";
-import { answerCampaignPublication, answerListingAccount, approveCampaignPublication, editCampaignPublication, finishCampaignPersonStep, changeCampaignPublicationSchedule, postCampaignPublicationNow } from "@/lib/server/agent-publications";
+import { answerCampaignPublication, answerListingAccount, approveCampaignPublication, deleteCampaignPublication, editCampaignPublication, finishCampaignPersonStep, changeCampaignPublicationSchedule, postCampaignPublicationNow } from "@/lib/server/agent-publications";
 import { completeAgentSetup, needsAgentSetup, requireAgentSetup } from "@/lib/server/agent-setup";
 import { saveCampaignIntegrationConnection, updateCampaignIntegrations, type IntegrationBinding } from "@/lib/server/agent-workspace";
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
@@ -160,6 +160,10 @@ export async function updateCampaignPublicationAction(
     if (operation === "person-done") {
       await finishCampaignPersonStep(campaignId, publicationId, { revision: reviewed.revision, approver: user.id });
       return { message: "Thanks. The publisher is carrying on." };
+    }
+    if (operation === "delete") {
+      await deleteCampaignPublication(campaignId, publicationId, { revision: reviewed.revision, approver: user.id });
+      return { message: "Deleted. It won’t go out." };
     }
     if (operation === "account") {
       const password = form.get("password");

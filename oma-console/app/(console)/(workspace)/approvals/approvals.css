@@ -125,6 +125,9 @@
 .ap-time label { color: var(--ds-ink); font-weight: 800; }
 .ap-time .ds-input { width: auto; height: 36px; }
 .ap-time .qb { font-size: 13px; }
+/* Rejecting stays a quiet word on the left, away from Approve, and turns red when pointed at. */
+.qb.ap-reject { display: inline-flex; align-items: center; gap: 6px; }
+.qb.ap-reject:hover:not(:disabled) { color: #c8323a; }
 
 /* A blocker: its question, the answers as cards, a box for anything else, and the technical facts folded away. */
 .q-h { margin: 0; font-family: var(--ds-display); font-size: 26px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }

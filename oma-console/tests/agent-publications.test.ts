@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readPreviewToken } from "../lib/server/previews";
-import { answerCampaignPublication, answerListingAccount, approveCampaignPublication, changeCampaignPublicationSchedule, listCampaignPublications, postCampaignPublicationNow } from "../lib/server/agent-publications";
+import { answerCampaignPublication, answerListingAccount, approveCampaignPublication, changeCampaignPublicationSchedule, deleteCampaignPublication, listCampaignPublications, postCampaignPublicationNow } from "../lib/server/agent-publications";
 
 test("projects native drafts and submits the displayed revision with the operator ID", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "oma-publication-"));
@@ -80,6 +80,12 @@ test("projects native drafts and submits the displayed revision with the operato
       return;
     }
     const payload = JSON.parse(body);
+    if (request.url?.endsWith("/delete")) {
+      // An agent from before deleting existed answers any request it doesn't know like this.
+      if (request.url.includes("0".repeat(32))) response.writeHead(404).end(JSON.stringify({ message: "Unknown workspace request." }));
+      else response.end(JSON.stringify({ id: request.url.split("/").at(-2), revision: payload.revision, deleted: true }));
+      return;
+    }
     if (request.url?.endsWith("/answer")) {
       response.end(JSON.stringify({ ...draft, id: "e".repeat(32), kind: "directory-listing", platform: "tracxn-com",
         content: { title: "Demo", text: "Listing copy" }, target: { id: "demo.example", url: "https://demo.example/" },
@@ -171,6 +177,11 @@ test("projects native drafts and submits the displayed revision with the operato
   assert.equal((await changeCampaignPublicationSchedule("demo", id, { ...expected, scheduled_at })).schedule_version, 4);
   assert.equal((await postCampaignPublicationNow("demo", id, { ...expected, approver: "operator" })).scheduled_at, null);
   await assert.rejects(postCampaignPublicationNow("demo", id, { ...expected, status: "publishing", approver: "operator" }), /Refresh/);
+  assert.deepEqual(await deleteCampaignPublication("demo", id, { revision: 2, approver: "operator" }), { id, revision: 2, deleted: true });
+  assert.deepEqual(calls.pop(), { method: "POST", path: base + "/" + id + "/delete", body: { revision: 2, approver: "operator" } });
+  await assert.rejects(deleteCampaignPublication("demo", "0".repeat(32), { revision: 2, approver: "operator" }), /Update oma-agent/);
+  calls.pop();
+  await assert.rejects(deleteCampaignPublication("demo", id, { revision: 0, approver: "operator" }), /Refresh/);
   assert.deepEqual(calls, [
     { method: "GET", path: base + "?before=5" },
     { method: "POST", path: base + "/" + id + "/approve", body: { revision: 1, approver: "operator" } },

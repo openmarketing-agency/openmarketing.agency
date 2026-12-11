@@ -21,6 +21,7 @@ import type { CampaignPublication } from "@/lib/server/agent-publications";
 
 import { markAsked } from "./asked";
 import { keylessRoutes } from "./blockers";
+import { canDelete, DeletePublication } from "./delete-publication";
 import { AskBox } from "./detail-parts";
 import { directoryProgress } from "./directory-progress";
 import { ListingSignIn } from "./listing-account";
@@ -51,8 +52,11 @@ function localInput(instant: Date) {
   return new Date(instant.getTime() - instant.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-/** The release time, with a way to change it in the reviewer's own time zone, and to send it now. */
-function Timing({ item, busy, run }: { item: CampaignPublication; busy: boolean; run: (form: Record<string, string>, done: (message?: string) => void) => void }) {
+/** The release time, with a way to change it in the reviewer's own time zone, to send it now, and the draft's other
+ * quiet actions after them, such as Reject. */
+function Timing({ item, busy, run, children }: {
+  item: CampaignPublication; busy: boolean; run: (form: Record<string, string>, done: (message?: string) => void) => void; children?: ReactNode;
+}) {
   const zone = useSyncExternalStore(subscribe, browserZone, () => null);
   const id = useId();
   const [editing, setEditing] = useState(false);
@@ -60,7 +64,7 @@ function Timing({ item, busy, run }: { item: CampaignPublication; busy: boolean;
   const [problem, setProblem] = useState("");
   const at = item.scheduledAt ? new Date(item.scheduledAt) : null;
   const shown = at && zone ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone }).format(at) : "";
-  if (!at && !item.scheduleEditable && !item.canPostNow) return null;
+  if (!at && !item.scheduleEditable && !item.canPostNow && !children) return null;
   return (
     <div className="ap-time">
       {editing ? <form onSubmit={(event) => {
@@ -85,6 +89,7 @@ function Timing({ item, busy, run }: { item: CampaignPublication; busy: boolean;
             : "Send this approved draft now? Campaign pauses and publishing checks still apply.";
           if (window.confirm(ask)) run({ operation: "post-now" }, () => undefined);
         }}>Post now</button>}
+        {children}
       </>}
       {problem && <p role="alert" className="ds-problem">{problem}</p>}
     </div>
@@ -194,7 +199,13 @@ export function DraftReview({ entry, head, linked, asked, onDone }: {
         onClick={() => run({ operation: "approve", ...(choosing && { account_id: account }) }, () => undefined)}>
         <Check size={16} strokeWidth={2.8} aria-hidden="true" />{busy ? "Approving…" : now === null ? "Approve" : approveLabel(publication, now)}</button>
     </div>}
-    {(pending || publication.scheduleEditable || publication.canPostNow) && <Timing item={publication} busy={busy} run={run} />}
+    {!pending && canDelete(publication) && <div className="ap-acts">
+      <DeletePublication campaignId={campaignId} publication={publication} className="cb wh q-cush ml" onDone={onDone} onError={setError} />
+    </div>}
+    {(pending || publication.scheduleEditable || publication.canPostNow) && <Timing item={publication} busy={busy} run={run}>
+      {pending && <DeletePublication campaignId={campaignId} publication={publication} label="Reject" className="qb ap-reject"
+        onDone={onDone} onError={setError} />}
+    </Timing>}
     {error && <p role="alert" className="ds-problem">{error}</p>}
     {notice && <p role="status" className="ap-note">{notice}</p>}
   </>;

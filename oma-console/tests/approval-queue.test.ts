@@ -140,6 +140,8 @@ test("opens a draft's own link drawn as its platform shows it, with its checks, 
   assert.match(html, />Why this one\?<\/button>/);
   assert.match(html, /href="\/campaigns\/launch\/drafts\/x1\?from=approvals"><svg[^]*?<\/svg>Edit<\/a>/);
   assert.match(html, /aria-expanded="false"><svg[^]*?<\/svg>Ask for changes<\/button>/);
+  assert.match(html, /<div class="ap-time">[^]*?<button type="button" class="qb ap-reject"><svg[^]*?<\/svg>Reject<\/button>/,
+    "the reviewer can say no as well as yes");
   assert.match(html, /class="cb pri q-cush"><svg[^]*?<\/svg>Approve<\/button>/);
 
   const long = render(createElement(ApprovalQueue, { groups: [{ id: "launch", name: "Product Launch", skipped: 0,
@@ -154,6 +156,11 @@ test("opens a draft's own link drawn as its platform shows it, with its checks, 
   assert.match(done, /<span class="qtag">Went out<\/span>/);
   assert.match(done, /href="https:\/\/x\.com\/presentonai\/status\/10"[^>]*>View it on X/);
   assert.doesNotMatch(done, />Approve</);
+  assert.doesNotMatch(done, />(?:Reject|Delete)</, "what went out can't be deleted from here");
+  const queued = render(createElement(ApprovalQueue, { groups: [{ id: "launch", name: "Product Launch", skipped: 0,
+    items: [{ ...xReply, status: "approved" as const }] }], initial: { campaignId: "launch", publicationId: "x1" } }));
+  assert.match(queued, /<div class="ap-acts"><button type="button" class="cb wh q-cush ml"><svg[^]*?<\/svg>Delete<\/button><\/div>/,
+    "an approved post that hasn't gone out can still be taken back");
 });
 
 test("asks for what a held publication needs: answers, a browser step, a password or an account", () => {
@@ -167,12 +174,14 @@ test("asks for what a held publication needs: answers, a browser step, a passwor
   assert.match(questions, /has questions about your brand<\/h2>/);
   assert.match(questions, /<label[^>]*>Founding date \(month and year\)<\/label>/);
   assert.match(questions, /name="operation" value="answer"/);
+  assert.match(questions, /<svg[^]*?<\/svg>Delete<\/button>/, "a failed listing can be dropped");
 
   const browser = open({ ...listing, status: "publishing", directoryCaptcha: "reCAPTCHA",
     personStep: { url: "https://tracxn.com/submit", reason: "Solve the CAPTCHA on Tracxn, then press Done", askedAt: "2035-01-01T08:10:00+00:00" } });
   assert.match(browser, /needs you in the publisher’s browser<\/h2>/);
   assert.match(browser, /Solve the CAPTCHA on Tracxn, then press Done/);
   assert.match(browser, /name="operation" value="person-done"/);
+  assert.doesNotMatch(browser, />Delete</, "one the publisher is sending stays");
 
   const locked = open({ ...listing, platform: "azn8",
     needsPassword: { message: "AZN8 already has an account for maker@gmail.com, and OMA doesn't know its password." } });

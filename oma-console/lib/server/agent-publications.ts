@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import {
-  answerWorkspacePublication, approveWorkspacePublication, campaignMode, editWorkspacePublication, mutateWorkspacePublication, nativeCampaignPublication, publicationId, publicationRevision,
+  answerWorkspacePublication, approveWorkspacePublication, campaignMode, deleteWorkspacePublication, editWorkspacePublication, mutateWorkspacePublication, nativeCampaignPublication, publicationId, publicationRevision,
   publicationScheduleTimestamp, publicationScheduleVersion,
   workspaceId, workspaceRequest, WorkspaceRequestError,
 } from "./agent-workspace";
@@ -266,6 +266,16 @@ export async function finishCampaignPersonStep(campaignId: string, id: string, i
   const done = z.object({ revision: publicationRevision, approver: z.string().min(1).max(128) }).safeParse(input);
   if (!done.success) throw new WorkspaceRequestError(422, "Refresh and try again.");
   return mutateWorkspacePublication(campaignId, id, "person-done", done.data);
+}
+
+/** The reviewer's no: the publication is deleted, so it never goes out. Only before the publisher has claimed it. */
+export async function deleteCampaignPublication(campaignId: string, id: string, input: unknown) {
+  if (!workspaceId.safeParse(campaignId).success || !publicationId.safeParse(id).success) {
+    throw new WorkspaceRequestError(404, "Publication not found.");
+  }
+  const reviewed = z.object({ revision: publicationRevision, approver: z.string().min(1).max(128) }).safeParse(input);
+  if (!reviewed.success) throw new WorkspaceRequestError(422, "Refresh and try again.");
+  return deleteWorkspacePublication(campaignId, id, reviewed.data);
 }
 
 const reviewedSchedule = z.object({ revision: publicationRevision, schedule_version: publicationScheduleVersion,
