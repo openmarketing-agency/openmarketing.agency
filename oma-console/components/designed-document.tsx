@@ -15,6 +15,7 @@ import { Cushion } from "@/components/design-system";
 
 type StreamEvent =
   | { type: "delta"; text: string }
+  | { type: "read"; path: string }
   | { type: "retry"; message: string }
   | { type: "saved"; layout: DocumentLayout }
   | { type: "error"; message: string; status?: number; retryHint?: DocumentRetryHint };
@@ -136,6 +137,10 @@ function useDocumentDesign({ target: { kind, id, documentId }, contentHash, layo
             }
           }
           if (event.type === "retry") setProgress("The agent is correcting its draft (attempt 2 of 2)…");
+          if (event.type === "read") {
+            queueDeadline = 0;
+            setProgress(`Reading brand files: ${event.path}…`);
+          }
           if (event.type === "delta" && queueDeadline) {
             queueDeadline = 0;
             setProgress("");
