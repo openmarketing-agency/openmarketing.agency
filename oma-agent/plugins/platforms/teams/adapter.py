@@ -618,10 +618,11 @@ class TeamsAdapter(BasePlatformAdapter):
         return await self._send_via_conv_ref(chat_id, MessageActivityInput().add_card(card), card)
 
     async def _send_via_conv_ref(self, chat_id: str, activity: Any, fallback: Any) -> Any:
-        """Send ``activity`` through the cached ConversationReference, else ``App.send(fallback)``."""
+        """Send ``activity`` to the service URL of the chat's cached ConversationReference (the region that serves
+        the conversation), else ``App.send(fallback)``. ``App.send`` is the SDK's only proactive send."""
         conv_ref = self._conv_refs.get(chat_id)
         if conv_ref:
-            result = await self._app.activity_sender.send(activity, conv_ref)
+            result = await self._app.send(chat_id, activity, service_url=getattr(conv_ref, "service_url", None))
         else:
             result = await self._app.send(chat_id, fallback)
         self._remember_sent(result)
