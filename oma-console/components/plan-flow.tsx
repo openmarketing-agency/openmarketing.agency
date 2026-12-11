@@ -1,7 +1,7 @@
 /**
- * Draws a campaign's plan flow as an overview: phases of small cards (icon, title, agent) on one rail, ending at the
- * goal. When it first scrolls into view a bead runs the rail once, lighting each card; then it rests, fully drawn.
- * Opening a card shows who does it and the plan text it stands for.
+ * Draws a campaign's plan at a glance: one card per phase (its icon, name, timing and the faces of who works in it)
+ * on one rail, ending at the goal. When it first scrolls into view a bead runs the rail once, lighting each card;
+ * then it rests, fully drawn. Opening a card lists the phase's steps; the plan in full is further down the page.
  */
 
 "use client";
@@ -12,10 +12,9 @@ import { Pause, Play, RotateCcw, UserRound, X } from "lucide-react";
 import { CrewAvatar, objects, roleLabel } from "@/components/design-system";
 import { glyphIcons } from "@/components/plan-flow-glyphs";
 import { ToolLogo } from "@/components/tool-logo";
-import { MarkdownInline } from "@/components/workspace-document";
 import {
-  glyphStage, layoutPlanFlow, PERSON, planFlowTimeline, WIDE_WIDTH,
-  type FlowStepNode, type PlanFlow, type PlanFlowStep,
+  glyphStage, layoutPlanFlow, OVERVIEW_WIDTH, PERSON, planFlowTimeline, planOverview,
+  type FlowStepNode, type PhaseCard, type PlanFlow, type PlanFlowStep,
 } from "@/lib/plan-flow";
 
 /** How the campaign names an agent role used in the flow, such as "technical-auditor". */
@@ -34,20 +33,23 @@ function subscribeCalm(change: () => void) {
 }
 
 // Below this the wide layout would shrink past easy reading, so the cards stack in one column.
-const SCALE_FLOOR = 780;
+const SCALE_FLOOR = 640;
+// A phase shows this many faces, then a count of the rest.
+const FACES = 3;
 
 const words = (id: string) => id.replace(/[-_]+/g, " ").replace(/^\w/, (letter) => letter.toUpperCase());
 
-function agentOf(step: PlanFlowStep, agents: Record<string, PlanFlowAgent>): PlanFlowAgent {
-  return agents[step.agent] ?? { label: roleLabel(words(step.agent)), face: step.agent };
+function agentOf(agent: string, agents: Record<string, PlanFlowAgent>): PlanFlowAgent {
+  if (agent === PERSON) return { label: "You", face: PERSON };
+  return agents[agent] ?? { label: roleLabel(words(agent)), face: agent };
 }
 
-function Face({ step, agents }: { step: PlanFlowStep; agents: Record<string, PlanFlowAgent> }) {
-  if (step.agent === PERSON) {
+function Face({ agent, agents }: { agent: string; agents: Record<string, PlanFlowAgent> }) {
+  if (agent === PERSON) {
     return <span className="pf-you" title="You"><UserRound size={13} strokeWidth={2.6} aria-hidden="true" /></span>;
   }
-  const agent = agentOf(step, agents);
-  return <CrewAvatar role={agent.face} size={24} title={agent.label} />;
+  const { face, label } = agentOf(agent, agents);
+  return <CrewAvatar role={face} size={24} title={label} />;
 }
 
 function Tile({ step, tools }: { step: PlanFlowStep; tools: Record<string, PlanFlowTool> }) {
@@ -63,25 +65,31 @@ function Tile({ step, tools }: { step: PlanFlowStep; tools: Record<string, PlanF
   return <span className="pf-tile" data-stage={glyphStage(step.glyph!)}><Icon size={22} strokeWidth={2.4} aria-hidden="true" /></span>;
 }
 
-function Card({ node, open, onOpen, detail, agents, tools }: {
-  node: FlowStepNode; open: boolean; onOpen: () => void; detail: string;
+function Card({ node, card, open, onOpen, detail, agents, tools }: {
+  node: FlowStepNode; card: PhaseCard; open: boolean; onOpen: () => void; detail: string;
   agents: Record<string, PlanFlowAgent>; tools: Record<string, PlanFlowTool>;
 }) {
   const { step } = node;
-  const who = step.agent === PERSON ? "You" : agentOf(step, agents).label;
+  const { phase } = card;
+  const who = card.agents.map((agent) => agentOf(agent, agents).label);
+  const more = card.agents.length - FACES;
   return (
-    <button type="button" className="pf-card" data-person={step.agent === PERSON ? "" : undefined}
-      aria-expanded={open} aria-controls={open ? detail : undefined} aria-label={`${step.title}, ${who}`} onClick={onOpen}>
+    <button type="button" className="pf-card" data-person={card.agents.every((agent) => agent === PERSON) ? "" : undefined}
+      aria-expanded={open} aria-controls={open ? detail : undefined} onClick={onOpen}
+      aria-label={[phase.name, phase.when, who.join(", ")].filter(Boolean).join(", ")}>
       <span className="pf-logo"><span className="pf-ring" aria-hidden="true" /><Tile step={step} tools={tools} /></span>
-      <b className="pf-title">{step.title}</b>
-      <span className="pf-who"><Face step={step} agents={agents} /></span>
+      <span className="pf-text"><b className="pf-title">{phase.name}</b>{phase.when && <small className="pf-when">{phase.when}</small>}</span>
+      <span className="pf-who">
+        {card.agents.slice(0, more > 0 ? FACES - 1 : FACES).map((agent) => <Face key={agent} agent={agent} agents={agents} />)}
+        {more > 0 && <span className="pf-more">+{more + 1}</span>}
+      </span>
     </button>
   );
 }
 
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(WIDE_WIDTH);
+  const [width, setWidth] = useState(OVERVIEW_WIDTH);
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
@@ -92,16 +100,15 @@ function useWidth() {
   return { ref, width };
 }
 
-export function PlanFlowView({ flow, agents, tools, plans }: {
+export function PlanFlowView({ flow, agents, tools }: {
   flow: PlanFlow;
   /** The campaign's agents by the role names the flow uses. */
   agents: Record<string, PlanFlowAgent>;
   tools: Record<string, PlanFlowTool>;
-  /** The plan's own text, which an opened card quotes by item number. */
-  plans: string[];
 }) {
   const { ref, width } = useWidth();
-  const layout = useMemo(() => layoutPlanFlow(flow, width >= SCALE_FLOOR ? WIDE_WIDTH : width), [flow, width]);
+  const overview = useMemo(() => planOverview(flow), [flow]);
+  const layout = useMemo(() => layoutPlanFlow(overview.flow, width >= SCALE_FLOOR ? OVERVIEW_WIDTH : width, { lanes: false }), [overview, width]);
   const timeline = useMemo(() => planFlowTimeline(layout), [layout]);
   const scale = Math.min(1, width / layout.width);
   // People who ask for less motion, and the server render, get the finished picture.
@@ -168,10 +175,7 @@ export function PlanFlowView({ flow, agents, tools, plans }: {
     }
   }
 
-  const openNode = open === null ? null : layout.nodes[open];
-  const openStep = openNode?.kind === "step" ? openNode : null;
-  const openTool = openStep?.step.tool ? tools[openStep.step.tool]?.name ?? words(openStep.step.tool) : null;
-  const quoted = (openStep?.step.from ?? []).filter((item) => plans[item - 1]);
+  const openCard = open === null ? null : overview.cards[open] ?? null;
   const at = (time: number, extra?: CSSProperties) => ({ "--pf-at": `${time}ms`, ...extra }) as CSSProperties;
 
   return (
@@ -193,15 +197,11 @@ export function PlanFlowView({ flow, agents, tools, plans }: {
             <path ref={trail} className="pf-trail" d={layout.path} strokeDasharray={`${layout.length} ${layout.length}`} />
           </svg>
           <span ref={bead} className="pf-bead" style={{ offsetPath: `path("${layout.path}")` }} aria-hidden="true" />
-          {layout.lanes.map((lane, i) => (
-            <div key={lane.index} className="pf-lane" style={at(timeline.lanes[i], { left: lane.x, top: lane.y, width: lane.w })}>
-              <b>{lane.phase.name}</b>{lane.phase.when && <span>{lane.phase.when}</span>}
-            </div>
-          ))}
           <ol className="pf-steps">
             {layout.nodes.map((node, i) => node.kind === "step" ? (
               <li key={i} style={at(timeline.nodes[i].arrive, { left: node.x, top: node.y, width: node.w, height: node.h })}>
-                <Card node={node} open={open === i} onOpen={() => setOpen(open === i ? null : i)} detail={detail} agents={agents} tools={tools} />
+                <Card node={node} card={overview.cards[i]} open={open === i} onOpen={() => setOpen(open === i ? null : i)}
+                  detail={detail} agents={agents} tools={tools} />
               </li>
             ) : (
               <li key={i} className="pf-goal" style={at(timeline.nodes[i].arrive, { left: node.x, top: node.y, width: node.w, height: node.h })}>
@@ -213,18 +213,18 @@ export function PlanFlowView({ flow, agents, tools, plans }: {
           </ol>
         </div>
       </div>
-      {openStep && (
-        <div className="pf-detail" id={detail} role="region" aria-label={`Step ${openStep.index + 1}: ${openStep.step.title}`}>
+      {openCard && (
+        <div className="pf-detail" id={detail} role="region" aria-label={openCard.phase.name}>
           <div className="pf-detail-head">
-            <span>Step {openStep.index + 1} · {flow.phases[openStep.phase].name}</span>
-            <b>{openStep.step.title}</b>
+            <b>{openCard.phase.name}</b>
+            {openCard.phase.when && <span>{openCard.phase.when}</span>}
             <button type="button" className="pf-close" onClick={() => setOpen(null)} aria-label="Close"><X size={16} aria-hidden="true" /></button>
           </div>
-          <p>
-            {openStep.step.agent === PERSON ? "You do this step" : `${agentOf(openStep.step, agents).label} does this step`}
-            {openTool ? ` with ${openTool}.` : "."}
-          </p>
-          {quoted.length > 0 && <ul>{quoted.map((item) => <li key={item}><MarkdownInline text={plans[item - 1]} /></li>)}</ul>}
+          <ul className="pf-detail-steps">
+            {openCard.phase.steps.map((step, index) => (
+              <li key={index}><Face agent={step.agent} agents={agents} /><b>{step.title}</b><span>{agentOf(step.agent, agents).label}</span></li>
+            ))}
+          </ul>
         </div>
       )}
     </section>

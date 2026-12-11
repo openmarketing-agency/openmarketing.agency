@@ -4,6 +4,7 @@
  * Wide: one lane per phase with its name in a left gutter; small cards run left to right, up to four to a row (as
  * many as the longest phase has), and the rail drops to the next row after the last card of a row. The goal is a wide card at the end.
  * Narrow (one column): cards stack top to bottom, each phase under a small heading.
+ * Without lanes (the phase overview, where each card is a phase) there is no gutter and no headings.
  */
 
 import type { PlanFlow, PlanFlowPhase, PlanFlowStep } from "./spec";
@@ -33,17 +34,22 @@ export type PlanFlowLayout = {
   length: number;
 };
 
-export const WIDE = { columns: 4, pad: 16, gutter: 120, cardW: 168, colGap: 48, cardH: 112, rowGap: 44, goalH: 72, radius: 18 } as const;
+export const WIDE = { columns: 4, pad: 16, gutter: 120, cardW: 168, colGap: 48, cardH: 128, rowGap: 44, goalH: 72, radius: 18 } as const;
 export const NARROW = { pad: 16, cardH: 64, gap: 28, laneH: 28, laneGap: 6, goalH: 72, radius: 18 } as const;
 
 /** The width the wide layout needs at four columns; narrower containers get one column. */
 export const WIDE_WIDTH = WIDE.pad * 2 + WIDE.gutter + WIDE.cardW * WIDE.columns + WIDE.colGap * (WIDE.columns - 1);
+/** The same without the phase gutter, for a flow drawn without lanes. */
+export const OVERVIEW_WIDTH = WIDE_WIDTH - WIDE.gutter;
+
+export type LayoutOptions = { lanes?: boolean };
 
 type Point = { x: number; y: number };
 type Rail = { points: Point[]; nodeAt: number[] };
 
-function wide(flow: PlanFlow) {
-  const { pad, gutter, cardW, colGap, cardH, rowGap, goalH } = WIDE;
+function wide(flow: PlanFlow, withLanes: boolean) {
+  const { pad, cardW, colGap, cardH, rowGap, goalH } = WIDE;
+  const gutter = withLanes ? WIDE.gutter : 0;
   const columns = Math.min(WIDE.columns, Math.max(...flow.phases.map((phase) => phase.steps.length)));
   const width = pad * 2 + gutter + cardW * columns + colGap * (columns - 1);
   const x0 = pad + gutter;
@@ -59,13 +65,13 @@ function wide(flow: PlanFlow) {
       nodes.push({ kind: "step", step, phase: phaseIndex, index: index++, x: x0 + (i % columns) * (cardW + colGap), y, w: cardW, h: cardH, at: 0 });
     });
     y += cardH + rowGap;
-    lanes.push({ phase, index: phaseIndex, first, x: pad, y: top, w: gutter - 16, h: y - rowGap - top });
+    if (withLanes) lanes.push({ phase, index: phaseIndex, first, x: pad, y: top, w: gutter - 16, h: y - rowGap - top });
   });
   nodes.push({ kind: "goal", goal: flow.goal, x: x0, y, w: cardW * columns + colGap * (columns - 1), h: goalH, at: 0 });
   return { columns, nodes, lanes, width, height: y + goalH + pad };
 }
 
-function narrow(flow: PlanFlow, width: number) {
+function narrow(flow: PlanFlow, width: number, withLanes: boolean) {
   const { pad, cardH, gap, laneH, laneGap, goalH } = NARROW;
   const cardW = Math.max(width, 280) - pad * 2;
   const nodes: FlowNode[] = [];
@@ -73,8 +79,10 @@ function narrow(flow: PlanFlow, width: number) {
   let y = pad;
   let index = 0;
   flow.phases.forEach((phase, phaseIndex) => {
-    lanes.push({ phase, index: phaseIndex, first: index, x: pad, y, w: cardW, h: laneH });
-    y += laneH + laneGap;
+    if (withLanes) {
+      lanes.push({ phase, index: phaseIndex, first: index, x: pad, y, w: cardW, h: laneH });
+      y += laneH + laneGap;
+    }
     for (const step of phase.steps) {
       nodes.push({ kind: "step", step, phase: phaseIndex, index: index++, x: pad, y, w: cardW, h: cardH, at: 0 });
       y += cardH + gap;
@@ -143,8 +151,8 @@ function trace({ points }: Rail, radius: number) {
 }
 
 /** Lays out a plan flow: wide when `width` fits four columns, else one column of that width. */
-export function layoutPlanFlow(flow: PlanFlow, width: number = WIDE_WIDTH): PlanFlowLayout {
-  const placed = width >= WIDE_WIDTH ? wide(flow) : narrow(flow, width);
+export function layoutPlanFlow(flow: PlanFlow, width: number = WIDE_WIDTH, { lanes = true }: LayoutOptions = {}): PlanFlowLayout {
+  const placed = width >= (lanes ? WIDE_WIDTH : OVERVIEW_WIDTH) ? wide(flow, lanes) : narrow(flow, width, lanes);
   const columns = placed.columns;
   const line = rail(placed.nodes);
   const traced = trace(line, columns === 1 ? NARROW.radius : WIDE.radius);

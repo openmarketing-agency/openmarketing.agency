@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { layoutPlanFlow, LONGEST_RUN, parsePlanFlow, planFlowTimeline, readSavedPlanFlow, WIDE_WIDTH, type PlanFlow } from "../lib/plan-flow";
+import { layoutPlanFlow, LONGEST_RUN, OVERVIEW_WIDTH, parsePlanFlow, planFlowTimeline, planOverview, readSavedPlanFlow, WIDE_WIDTH, type PlanFlow } from "../lib/plan-flow";
 
 const example = readFileSync(new URL("../lib/plan-flow/example.yaml", import.meta.url), "utf8");
 
@@ -49,17 +49,17 @@ test("lays phases out as lanes of small cards, as many to a row as the longest p
   assert.equal(layout.width, WIDE_WIDTH - 168 - 48);
   assert.equal(layout.nodes.length, 10);
   assert.deepEqual(layout.nodes.slice(0, 4).map(({ x, y, w, h }) => [x, y, w, h]), [
-    [136, 16, 168, 112], [352, 16, 168, 112], [568, 16, 168, 112], [136, 172, 168, 112],
+    [136, 16, 168, 128], [352, 16, 168, 128], [568, 16, 168, 128], [136, 188, 168, 128],
   ]);
   const goal = layout.nodes[9];
-  assert.deepEqual([goal.kind, goal.x, goal.y, goal.w, goal.h], ["goal", 136, 484, 600, 72]);
-  assert.equal(layout.height, 484 + 72 + 16);
+  assert.deepEqual([goal.kind, goal.x, goal.y, goal.w, goal.h], ["goal", 136, 532, 600, 72]);
+  assert.equal(layout.height, 532 + 72 + 16);
   assert.deepEqual(layout.lanes.map(({ phase, y, h, first }) => [phase.name, y, h, first]), [
-    ["Baseline", 16, 112, 0], ["Fix", 172, 112, 3], ["Keep healthy", 328, 112, 6],
+    ["Baseline", 16, 128, 0], ["Fix", 188, 128, 3], ["Keep healthy", 360, 128, 6],
   ]);
   // The rail starts on the first card, crosses the gap below the first row, and ends straight down into the goal.
-  assert.match(layout.path, /^M 220 72 L 436 72 L 634 72 A 18 18 0 0 1 652 90 L 652 132 A 18 18 0 0 1 634 150 L 238 150 A 18 18 0 0 0 220 168 /);
-  assert.match(layout.path, / L 652 520$/);
+  assert.match(layout.path, /^M 220 80 L 436 80 L 634 80 A 18 18 0 0 1 652 98 L 652 148 A 18 18 0 0 1 634 166 L 238 166 A 18 18 0 0 0 220 184 /);
+  assert.match(layout.path, / L 652 568$/);
   // Cards are passed in order along the rail.
   assert.ok(layout.nodes.every((node, i) => i === 0 || node.at > layout.nodes[i - 1].at));
   assert.equal(layout.nodes[0].at, 0);
@@ -140,4 +140,25 @@ test("still draws a flow saved in the format before the overview, as an overview
   // A current flow reads as is, and a broken one still doesn't.
   assert.deepEqual(readSavedPlanFlow(example), parsePlanFlow(example));
   assert.equal(readSavedPlanFlow({ ...old, phases: "not a list" }).ok, false);
+});
+
+test("sums each phase up as one card, laid out without side labels", () => {
+  const { flow: summary, cards } = planOverview(flow());
+  assert.deepEqual(summary.phases[0].steps, [
+    { title: "Baseline", agent: "orchestrator", tool: "google-search-console", from: [2, 3, 4, 5, 6] },
+    { title: "Fix", agent: "technical-auditor", tool: "github", from: [1, 7, 8, 9, 10, 11] },
+    { title: "Keep healthy", agent: "publisher", tool: "dataforseo", from: [11, 12, 14] },
+  ]);
+  assert.deepEqual(cards.map(({ phase, agents }) => [phase.name, agents]), [
+    ["Baseline", ["orchestrator", "technical-auditor"]],
+    ["Fix", ["technical-auditor", "publisher", "you"]],
+    ["Keep healthy", ["publisher", "technical-auditor", "orchestrator"]],
+  ]);
+  const layout = layoutPlanFlow(summary, OVERVIEW_WIDTH, { lanes: false });
+  assert.equal(layout.columns, 3);
+  assert.deepEqual(layout.lanes, []);
+  assert.deepEqual(layout.nodes.map(({ x, y }) => [x, y]), [[16, 16], [232, 16], [448, 16], [16, 188]]);
+  // A narrow screen stacks the phase cards with no headings between them.
+  const narrow = layoutPlanFlow(summary, 390, { lanes: false });
+  assert.deepEqual(narrow.nodes.map(({ y }) => y), [16, 108, 200, 292]);
 });
