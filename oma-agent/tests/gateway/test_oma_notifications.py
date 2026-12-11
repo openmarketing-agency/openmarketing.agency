@@ -304,7 +304,8 @@ async def test_incident_repeat_of_same_block_notifies_triage_without_a_retry(wor
     with connect_closing(board="maintenance") as conn:
         assert kanban_db.block_task(conn, task_id, reason="Still needs the host operator.")
         task = kanban_db.get_task(conn, task_id)
-        assert task and task.status == "triage"
+        # A re-blocked task waits for a person; the repeat count, not a triage move, marks the handoff.
+        assert task and task.status == "blocked" and task.block_recurrences == 2
     buttons.reset_mock()
     await OmaNotifications(home).tick(runner)
     await OmaNotifications(home).tick(runner)
