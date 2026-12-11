@@ -740,13 +740,32 @@ def test_the_publisher_can_switch_to_the_users_chrome_sign_ins_and_back(director
         campaign_directory_browser(home / "oma", "other-campaign", {"real_browser": True})
 
 
-def test_directories_without_a_captcha_come_first_and_the_rest_can_be_left_out():
-    from hermes_cli.oma_campaigns.directory_catalog import has_captcha, match_directories
+def test_directories_rank_free_without_a_badge_first_then_by_domain_rating_not_by_captcha(tmp_path, monkeypatch):
+    from hermes_cli.oma_campaigns import directory_catalog
 
-    ranked = match_directories(limit=100)
-    needs_person = [not row.get("automation") and has_captcha(row) for row in ranked]
-    assert needs_person == sorted(needs_person)
-    assert not any(not row.get("automation") and has_captcha(row) for row in match_directories(limit=100, no_captcha=True))
+    monkeypatch.setattr(directory_catalog, "_added_path", lambda: tmp_path / "added.json")
+    directory_catalog.add_directory("https://newtools.site/", name="NewTools", domain_rating=99, cost="free")
+    directory_catalog.add_directory("https://badged.site/", name="Badged", domain_rating=100, cost="free_with_badge")
+    directory_catalog.add_directory("https://unrated.site/", name="Unrated", cost="free")
+    ranked = directory_catalog.match_directories(limit=100)
+    # Free listings with no badge come first, highest Domain Rating first, unrated last in the group; a
+    # directory added from the web is ranked with the catalog.
+    groups = [directory_catalog.listing_group(row)[0] for row in ranked]
+    assert groups == sorted(groups) and "newtools-site" in [row["id"] for row in ranked[:3]]
+    assert ranked[0]["listing_group"] == "Free, no badge"
+    free = [directory_catalog.domain_rating(row) for row in ranked if row["cost"] == "free"]
+    rated = [rating for rating in free if rating is not None]
+    assert free[:len(rated)] == sorted(rated, reverse=True) and all(rating is None for rating in free[len(rated):])
+    added = directory_catalog.match_directories(niche="Added by a campaign")
+    assert [(row["id"], row["listing_group"]) for row in added] == [
+        ("newtools-site", "Free, no badge"), ("unrated-site", "Free, no badge"), ("badged-site", "Free with a badge")]
+    # A CAPTCHA doesn't push a directory down: the publisher clears it.
+    assert any(directory_catalog.has_captcha(row) for row in ranked[:50])
+    assert all(row["domain_rating"] >= 50 for row in directory_catalog.match_directories(limit=100, min_dr=50))
+    with pytest.raises(ValueError, match="Domain Rating"):
+        directory_catalog.add_directory("https://bad.site/", domain_rating=101)
+    with pytest.raises(ValueError, match="cost"):
+        directory_catalog.add_directory("https://bad.site/", cost="paid")
 
 
 def test_directories_are_checked_for_an_existing_listing_before_anything_is_drafted(directory_campaign, monkeypatch):
@@ -838,8 +857,8 @@ def test_directory_search_leaves_out_social_sign_in_only_directories_unless_aske
 
     assert social_sign_in_only({"sign_in": ["Google", "GitHub"]})
     assert not social_sign_in_only({"sign_in": ["Google", "Email"]}) and not social_sign_in_only({"sign_in": []})
-    found = {item["id"] for item in match_directories(limit=100, skip_social_sign_in=True)}
-    everything = {item["id"] for item in match_directories(limit=100)}
+    found = {item["id"] for item in match_directories("tools", limit=100, skip_social_sign_in=True)}
+    everything = {item["id"] for item in match_directories("tools", limit=100)}
     assert "weliketools-com" in everything and "weliketools-com" not in found
 
 
@@ -948,10 +967,38 @@ def test_the_campaign_publisher_browses_with_its_own_camofox_profile_by_default(
                "demo__analyst": {"agent": {"enabled_toolsets": ["file", "camofox"]}},
                "other__publisher": {"agent": {"enabled_toolsets": ["browser"], "disabled_toolsets": ["camofox"]}}}
     credentials, skipped = _configure_camofox(tmp_path, configs)
-    assert set(credentials) == {"demo__publisher", "demo__analyst"} and not skipped
-    assert configs["demo__publisher"]["agent"]["enabled_toolsets"] == ["file", "browser", "camofox"]
-    assert configs["demo__publisher"]["browser"]["camofox"]["user_id"] == "oma-demo__publisher"
+    # Every role that browses gets Camofox, and it replaces the CDP browser (Chrome for Testing) entirely.
+    assert set(credentials) == {"demo__publisher", "demo__worker", "demo__analyst"} and not skipped
+    for role in ("demo__publisher", "demo__worker"):
+        assert configs[role]["agent"]["enabled_toolsets"] == ["file", "camofox"]
+        assert configs[role]["browser"]["camofox"]["user_id"] == f"oma-{role}"
     assert configs["demo__analyst"]["browser"]["camofox"]["user_id"] == "oma-demo__analyst"
-    assert "browser" not in configs["demo__worker"] and "camofox" not in configs["demo__worker"]["agent"]["enabled_toolsets"]
-    assert "camofox" not in configs["other__publisher"]["agent"]["enabled_toolsets"]
+    # A role that turned Camofox off keeps the CDP browser.
+    assert configs["other__publisher"]["agent"]["enabled_toolsets"] == ["browser"]
+    # Without Camofox credentials a role keeps (or gets back) the CDP browser.
+    (tmp_path / ".env").write_text("", encoding="utf-8")
+    bare = {"demo__writer": {"agent": {"enabled_toolsets": ["file", "camofox"]}}}
+    _configure_camofox(tmp_path, bare)
+    assert bare["demo__writer"]["agent"]["enabled_toolsets"] == ["file", "browser"]
 
+
+
+def test_a_campaign_role_with_camofox_keeps_no_cdp_browser_through_a_sync():
+    from hermes_cli.oma_campaigns.settings import enforce_toolset_baseline
+
+    toolsets = lambda config: enforce_toolset_baseline(config, "demo__publisher")["agent"]["enabled_toolsets"]
+    # The OMA floor normally adds `browser`; with Camofox it doesn't, and an old `browser` entry goes.
+    assert "browser" not in toolsets({"agent": {"enabled_toolsets": ["file", "browser", "camofox"]}})
+    assert "browser" in toolsets({"agent": {"enabled_toolsets": ["file"]}})
+    # A role the person explicitly switched to a copy of their Chrome keeps it.
+    real = {"agent": {"enabled_toolsets": ["camofox", "browser"]}, "browser": {"use_real_profile": True}}
+    assert "browser" in toolsets(real)
+
+
+def test_a_publisher_resets_a_directory_password_through_the_inbox_before_asking():
+    from hermes_cli.oma_campaigns.publications import _web_launch_body, _web_listing_body
+
+    for body in (_web_listing_body("p1", 1), _web_launch_body("p1", 1, "peerlist")):
+        assert "reset the password yourself" in body and "--mark reset" in body
+        # The person is asked only when the reset itself can't be done.
+        assert body.index("reset the password yourself") < body.index("`account_password`")

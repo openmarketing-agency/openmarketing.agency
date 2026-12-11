@@ -41,6 +41,9 @@
     "plans": {
       "$ref": "#/$defs/text_list"
     },
+    "flow": {
+      "$ref": "#/$defs/plan_flow"
+    },
     "integrations": {
       "type": "array",
       "uniqueItems": true,
@@ -371,6 +374,179 @@
         "type": "string",
         "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])"
       }
+    },
+    "plan_flow": {
+      "description": "The plan's overview for the Console: phases of small step cards (title, agent, tool or icon) ending at the one-sentence goal, written by the team lead from the plans. Same format as oma-console/lib/plan-flow/spec.ts; as many phases and steps as the plan needs.",
+      "type": "object",
+      "properties": {
+        "phases": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24
+              },
+              "when": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24
+              },
+              "steps": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 28
+                    },
+                    "agent": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                    },
+                    "tool": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                    },
+                    "glyph": {
+                      "type": "string",
+                      "enum": [
+                        "baseline",
+                        "keywords",
+                        "listening",
+                        "mentions",
+                        "competitors",
+                        "audience",
+                        "trends",
+                        "news",
+                        "ai-answers",
+                        "crawl",
+                        "plan",
+                        "brief",
+                        "query-map",
+                        "goal",
+                        "prospects",
+                        "brand-kit",
+                        "priorities",
+                        "go-no-go",
+                        "schedule",
+                        "draft",
+                        "article",
+                        "script",
+                        "graphic",
+                        "video",
+                        "screen-recording",
+                        "demo",
+                        "clip",
+                        "podcast",
+                        "voiceover",
+                        "post",
+                        "landing-page",
+                        "case-study",
+                        "translation",
+                        "launch-kit",
+                        "slides",
+                        "review",
+                        "approve",
+                        "polish",
+                        "fact-check",
+                        "gate",
+                        "notes",
+                        "blocked",
+                        "publish",
+                        "email",
+                        "scheduled",
+                        "release",
+                        "version",
+                        "deploy",
+                        "submit-url",
+                        "live-link",
+                        "share",
+                        "reply",
+                        "community",
+                        "outreach",
+                        "link-request",
+                        "partners",
+                        "events",
+                        "live",
+                        "reviews",
+                        "support",
+                        "giveaway",
+                        "results",
+                        "growth",
+                        "funnel",
+                        "signups",
+                        "stars",
+                        "clicks",
+                        "experiment",
+                        "speed",
+                        "report",
+                        "revenue",
+                        "re-check",
+                        "fix",
+                        "bug",
+                        "refresh",
+                        "redirect",
+                        "alert",
+                        "security",
+                        "patch",
+                        "archive"
+                      ]
+                    },
+                    "from": {
+                      "maxItems": 12,
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 32
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "agent"
+                  ],
+                  "additionalProperties": false,
+                  "anyOf": [
+                    {
+                      "required": [
+                        "tool"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "glyph"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "name",
+              "steps"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "phases",
+        "goal"
+      ],
+      "additionalProperties": false
     }
   }
 }

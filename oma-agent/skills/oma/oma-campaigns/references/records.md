@@ -31,6 +31,20 @@ plans:
   - "Review weekly over 28-day windows and move effort to clusters that gain impressions and clicks."
   - "No customer names or results without written approval."
   - "Benchmarks come only from the published benchmark report."
+flow:
+  phases:
+    - name: Start
+      when: Weeks 0–4
+      steps:
+        - {title: Search Console, agent: orchestrator, tool: google-search-console, from: [2, 6]}
+        - {title: First articles, agent: writer, glyph: article, from: [3]}
+        - {title: WordPress, agent: publisher, tool: wordpress-com, from: [3]}
+    - name: Every week
+      steps:
+        - {title: Questions, agent: researcher, glyph: keywords, from: [4]}
+        - {title: New article, agent: writer, glyph: draft, from: [4, 5]}
+        - {title: Review, agent: orchestrator, glyph: results, from: [6]}
+  goal: Operations managers find the product through search and start a trial.
 ```
 
 This campaign uses `seo-blog-engine` as a drafting reference. Prepare the roster's agent records first, then use `campaign.py create <definition.yaml>`. It writes `oma/campaigns/seo/config.yaml` with lifecycle and routing metadata, provisions the team and an empty Kanban board, and leaves the campaign paused. The reference, prerequisite and publication rules do not become separate campaign keys.

@@ -120,6 +120,14 @@ def mcp_toolset_names(config: dict) -> list[str]:
             and server.get("enabled") is not False]
 
 
+def camofox_is_browser(config: dict, enabled: list | None = None) -> bool:
+    """Whether a campaign role browses only in Camofox: it has the camofox toolset and no explicit switch to a copy
+    of the user's Chrome. Such a role gets no `browser` toolset, so it never starts the CDP Chromium (Chrome for
+    Testing) next to Camofox."""
+    enabled = cfg_get(config, "agent", "enabled_toolsets", default=[]) if enabled is None else enabled
+    return "camofox" in (enabled or []) and cfg_get(config, "browser", "use_real_profile", default=False) is not True
+
+
 def enforce_toolset_baseline(
     config: dict, context: str, *, orchestrator: bool = False, campaign_id: str | None = None,
 ) -> dict:
@@ -129,6 +137,10 @@ def enforce_toolset_baseline(
         enabled = []
     _validate_toolset_setting(("agent", "enabled_toolsets"), enabled, context)
     floor = (*OMA_BASE_TOOLSETS, "kanban") if orchestrator else OMA_BASE_TOOLSETS
+    if "__" in context and camofox_is_browser(config, enabled):
+        # A campaign role with Camofox browses only there; Camofox stands in for the floor's browser.
+        floor = tuple(name for name in floor if name != "browser")
+        enabled = [name for name in enabled if name != "browser"]
     required = (*floor, *mcp_toolset_names(config))
     if campaign_id is not None and context == campaign_role_id(campaign_id, "publisher"):
         # Remove standing selection, including bundles, without disabling the

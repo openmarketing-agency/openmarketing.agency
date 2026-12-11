@@ -734,8 +734,15 @@ def _listing_form_guidance(command: str, venue: str) -> str:
 CAMOFOX_BROWSER_GUIDANCE = (
     "Work in OMA's Camofox browser, its `browser_*` tools (`browser_navigate`, `browser_snapshot`, `browser_click`, "
     "`browser_type`, `browser_vision`, `browser_console` for page JavaScript): it keeps this role's sign-ins, passes "
-    "most bot checks by itself, and it is the browser the person step shows in Approvals. Use `browser_exec` only "
-    "when the Camofox tools are missing or Camofox is down, and say so on the task. ")
+    "most bot checks by itself, and it is the browser the person step shows in Approvals. Never start any other "
+    "browser; if the Camofox tools are missing or Camofox is down, say so on the task and hold it with `retry`. ")
+
+ACCOUNT_RESET_GUIDANCE = (
+    "When sign-in with that password fails, or sign-up says the email is already registered, never register again: "
+    "reset the password yourself with the site's \"Forgot password\" link, the reset mail or code from "
+    "`directory-inbox`, and exactly the password `directory-account` returned, then run `directory-account` again "
+    "with `--mark reset`. Only when the site offers no reset, no reset mail arrives after one resend, or the reset "
+    "needs a phone, finish with `error` saying so and `next_step` `account_password`. ")
 
 
 def _captcha_guidance(command: str, publication_id: str, revision: int, venue: str, captcha: str) -> str:
@@ -783,8 +790,8 @@ def _web_listing_body(publication_id: str, revision: int, captcha: str = "ask") 
             f"`{tools} directory-account <directory-id> <email>`, sign up or sign in, read confirmation links "
             f"and codes with `{tools} directory-inbox <directory-id> <email> --since <unix-time>`, submit the approved "
             "copy on the free tier, and record the listing or submission URL with "
-            f"`{command} finish {publication_id} {revision}`. {_listing_form_guidance(command, 'the directory')}"
-            "When the free tier "
+            f"`{command} finish {publication_id} {revision}`. {ACCOUNT_RESET_GUIDANCE}"
+            f"{_listing_form_guidance(command, 'the directory')}When the free tier "
             "needs a badge or backlink on the product site, sign in first and open the submit page, and make sure "
             "nothing else blocks the listing (sign-in, free tier, phone or payment step); only then take the exact "
             "badge code, save the change that adds it to the site's repository as a `pull-request` publication "
@@ -813,7 +820,7 @@ def _web_launch_body(publication_id: str, revision: int, platform: str, captcha:
             f"{CAMOFOX_BROWSER_GUIDANCE}"
             f"Claim it with `{command} claim {publication_id} {revision}`. {entry.get('delivery', '')} "
             f"Get the account with `{tools} directory-account {platform} <email>` and read magic links and codes with "
-            f"`{tools} directory-inbox {platform} <email> --since <unix-time>`. "
+            f"`{tools} directory-inbox {platform} <email> --since <unix-time>`. {ACCOUNT_RESET_GUIDANCE}"
             f"{_listing_form_guidance(command, name)}Choose only the free launch, on the earliest free launch day or "
             "week unless the copy names one; never pay, boost, or buy a placement, and never ask anyone for upvotes or "
             "comments. When the free launch needs a badge or backlink on the product site, sign in first and open the "

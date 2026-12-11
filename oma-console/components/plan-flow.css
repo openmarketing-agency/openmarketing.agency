@@ -1,0 +1,143 @@
+/* The plan flow (components/plan-flow.tsx): an overview of small Harbor cards on a rail, from the plan animation boards. */
+
+.pf { position: relative; display: flex; flex-direction: column; gap: 12px; min-width: 0; color: var(--ds-ink); line-height: normal; }
+.pf-play {
+  display: inline-flex; align-self: flex-end; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 0;
+  border-radius: 10px; background: #fff; color: var(--ds-muted); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 3px 6px -3px rgba(10, 37, 48, 0.35), 0 0 0 1px rgba(10, 37, 48, 0.06);
+}
+.pf-play:hover { background: #faf8f5; color: var(--ds-ink); }
+.pf-play:focus-visible { outline: 2px solid var(--ds-link); outline-offset: 2px; }
+
+.pf-wrap { position: relative; min-width: 0; }
+.pf-host { position: absolute; top: 0; transform-origin: 0 0; }
+
+.pf-rails { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.pf-rail, .pf-trail { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.pf-rail { stroke: #ece7df; }
+.pf-trail { stroke: #ffc9b3; stroke-dashoffset: 0; }
+.pf-bead {
+  position: absolute; top: 0; left: 0; width: 12px; height: 12px; border-radius: 50%; opacity: 0;
+  offset-anchor: center; offset-rotate: 0deg; offset-distance: 0;
+  background: radial-gradient(circle at 34% 28%, #ffe3d6 0%, #ffb59a 55%, #f39a78 100%);
+  box-shadow: inset 0 -2px 3px rgba(0, 0, 0, 0.1), 0 3px 6px -2px rgba(214, 110, 74, 0.65);
+}
+
+.pf-lane { position: absolute; display: flex; flex-direction: column; gap: 2px; padding-top: 8px; }
+.pf-lane b { font-family: var(--ds-display); font-size: 16px; font-weight: 800; line-height: 20px; letter-spacing: -0.01em; }
+.pf-lane span { color: var(--ds-muted); font-size: 12.5px; font-weight: 700; }
+.pf[data-columns="1"] .pf-lane { flex-direction: row; align-items: baseline; gap: 8px; padding-top: 4px; }
+/* The rail runs down the middle of a narrow flow; a long heading sits over it. */
+.pf[data-columns="1"] .pf-lane > * { background: #fff; box-shadow: 0 0 0 4px #fff; }
+
+.pf-steps { margin: 0; padding: 0; list-style: none; }
+.pf-steps > li { position: absolute; }
+
+/* A card is an icon, a short title and the face of who does it; everything else opens on click. */
+.pf-card {
+  --pf-off: 0 0 0 1px rgba(10, 37, 48, 0.05), 0 16px 26px -22px rgba(10, 37, 48, 0.5), 0 2px 5px -3px rgba(10, 37, 48, 0.1), inset 0 -2px 0 rgba(10, 37, 48, 0.05);
+  --pf-on: 0 0 0 2px #ffb59a, 0 16px 26px -18px rgba(214, 110, 74, 0.5), 0 2px 5px -3px rgba(10, 37, 48, 0.1), inset 0 -2px 0 rgba(10, 37, 48, 0.05);
+  position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+  width: 100%; height: 100%; padding: 12px; border: 0; border-radius: 16px; background: #fff; color: inherit; font: inherit;
+  text-align: left; cursor: pointer; box-shadow: var(--pf-off); transition: transform 160ms var(--out), box-shadow 160ms var(--out);
+}
+.pf-card:hover { transform: translateY(-2px); }
+.pf-card[aria-expanded="true"] { box-shadow: var(--pf-on); }
+.pf-card:focus-visible { outline: 2px solid var(--ds-link); outline-offset: 3px; }
+/* A step the person does stands out in lemon. */
+.pf-card[data-person] {
+  --pf-off: 0 0 0 2px #ffe18e, 0 16px 26px -22px rgba(190, 150, 30, 0.5), 0 2px 5px -3px rgba(10, 37, 48, 0.1), inset 0 -2px 0 rgba(10, 37, 48, 0.05);
+  background: linear-gradient(180deg, #fffdf3 0%, #fff 60%);
+}
+.pf[data-columns="1"] .pf-card { flex-direction: row; align-items: center; }
+
+.pf-logo { position: relative; display: inline-flex; flex: none; width: 40px; height: 40px; }
+.pf-ring { position: absolute; inset: -4px; border-radius: 16px; opacity: 0; box-shadow: 0 0 0 3px #ffb59a; }
+.pf-tile {
+  --tile-sh: rgba(10, 37, 48, 0.35);
+  display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 12px; color: #fff;
+  background: linear-gradient(180deg, #fff 0%, #f4f0ea 100%);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.75), inset 0 -3px 6px rgba(10, 37, 48, 0.1), 0 8px 14px -10px var(--tile-sh), 0 1px 2px rgba(10, 37, 48, 0.12);
+}
+.pf-tile img { display: block; width: 22px; height: 22px; object-fit: contain; }
+.pf-letter { color: var(--ds-ink); font-family: var(--ds-display); font-size: 17px; font-weight: 800; }
+/* Each stage's glyph tile takes its colour, so the flow reads from research to results. */
+.pf-tile[data-stage="research"] { background: linear-gradient(160deg, #dcebff 0%, #5e9be8 100%); --tile-sh: rgba(70, 120, 200, 0.5); }
+.pf-tile[data-stage="plan"] { background: linear-gradient(160deg, #fff1c2 0%, #edb940 100%); --tile-sh: rgba(190, 150, 30, 0.55); }
+.pf-tile[data-stage="create"] { background: linear-gradient(160deg, #ffe1d3 0%, #f2936c 100%); --tile-sh: rgba(214, 110, 74, 0.6); }
+.pf-tile[data-stage="review"] { background: linear-gradient(160deg, #e9e2ff 0%, #9a84ee 100%); --tile-sh: rgba(110, 85, 210, 0.55); }
+.pf-tile[data-stage="publish"] { background: linear-gradient(160deg, #c4f0d5 0%, #5dbe88 100%); --tile-sh: rgba(40, 140, 90, 0.6); }
+.pf-tile[data-stage="engage"] { background: linear-gradient(160deg, #ffe0ea 0%, #ee86a8 100%); --tile-sh: rgba(210, 90, 130, 0.5); }
+.pf-tile[data-stage="measure"] { background: linear-gradient(160deg, #c9eef6 0%, #3fa9c2 100%); --tile-sh: rgba(40, 150, 170, 0.6); }
+.pf-tile[data-stage="fix"] { background: linear-gradient(160deg, #e6ebee 0%, #8fa3ae 100%); --tile-sh: rgba(62, 85, 96, 0.45); }
+
+.pf-title {
+  display: -webkit-box; overflow: hidden; min-width: 0; padding-right: 26px; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  font-family: var(--ds-display); font-size: 15px; font-weight: 800; line-height: 19px; letter-spacing: -0.01em;
+}
+.pf[data-columns="1"] .pf-title { flex: 1; }
+.pf-who { position: absolute; top: 10px; right: 10px; display: inline-flex; }
+.pf[data-columns="1"] .pf-who { position: static; }
+.pf-you {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff0bf 0%, #ffe18e 52%, #f4cc5e 100%); color: #6b4e00;
+  box-shadow: inset 0 -3px 6px rgba(0, 0, 0, 0.1), inset 0 2px 3px rgba(255, 255, 255, 0.55), 0 0 0 2px #fff;
+}
+
+.pf-goal {
+  --pf-off: 0 0 0 1px rgba(10, 37, 48, 0.05), 0 16px 26px -22px rgba(10, 37, 48, 0.5), inset 0 -2px 0 rgba(10, 37, 48, 0.05);
+  --pf-on: 0 0 0 2px #aee6c4, 0 16px 26px -18px rgba(40, 140, 90, 0.5), inset 0 -2px 0 rgba(10, 37, 48, 0.05);
+  box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-radius: 18px;
+  background: linear-gradient(180deg, #f1fbf5 0%, #fff 70%); box-shadow: var(--pf-off);
+}
+.pf-goal > img { flex: none; width: auto; height: 48px; }
+.pf-goal-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pf-goal-text small { color: #1f6b45; font-size: 11.5px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
+.pf-goal-text b {
+  display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  font-family: var(--ds-display); font-size: 16px; font-weight: 800; line-height: 1.3; letter-spacing: -0.01em;
+}
+
+.pf-detail {
+  display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 16px; background: var(--ds-well);
+  box-shadow: var(--harbor-well-shadow);
+}
+.pf-detail-head { display: flex; align-items: baseline; gap: 10px; }
+.pf-detail-head span { color: var(--ds-muted); font-size: 13px; font-weight: 700; }
+.pf-detail-head b { font-family: var(--ds-display); font-size: 16px; font-weight: 800; }
+.pf-close { display: inline-flex; margin-left: auto; padding: 4px; border: 0; border-radius: 8px; background: none; color: var(--ds-muted); cursor: pointer; }
+.pf-close:hover { color: var(--ds-ink); }
+.pf-detail p { margin: 0; color: var(--ds-body); font-size: 14px; line-height: 1.5; }
+.pf-detail ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 18px; color: var(--ds-body); font-size: 14px; line-height: 1.55; }
+
+/* One run: before it starts the cards wait dimmed; each lights up when the bead reaches it (the --pf-at delay). */
+/* Only the contents fade, so a waiting card still hides the rail behind it. */
+.pf[data-state="armed"] :is(.pf-card, .pf-goal) > * { opacity: 0.35; }
+.pf[data-state="armed"] .pf-lane { opacity: 0.45; }
+.pf[data-state="armed"] .pf-trail { stroke-dashoffset: var(--pf-len); }
+.pf:is([data-state="playing"], [data-state="paused"]) .pf-bead { opacity: 1; }
+.pf:is([data-state="playing"], [data-state="paused"]) .pf-steps > li > .pf-card,
+.pf:is([data-state="playing"], [data-state="paused"]) .pf-goal { animation: pf-wake var(--pf-dur) linear var(--pf-at); }
+.pf:is([data-state="playing"], [data-state="paused"]) :is(.pf-card, .pf-goal) > * { animation: pf-fade 220ms ease-out var(--pf-at) backwards; }
+.pf:is([data-state="playing"], [data-state="paused"]) .pf-card .pf-logo { animation: pf-land 500ms var(--out) var(--pf-at); }
+.pf:is([data-state="playing"], [data-state="paused"]) .pf-card .pf-ring { animation: pf-ring var(--pf-dur) linear var(--pf-at); }
+.pf:is([data-state="playing"], [data-state="paused"]) .pf-lane { animation: pf-lane 400ms ease-out var(--pf-at) backwards; }
+.pf[data-state="paused"] * { animation-play-state: paused !important; }
+
+@keyframes pf-wake {
+  0% { transform: none; box-shadow: var(--pf-off); }
+  8%, 70% { transform: translateY(-3px); box-shadow: var(--pf-on); }
+  100% { transform: none; box-shadow: var(--pf-off); }
+}
+@keyframes pf-fade { 0% { opacity: 0.35; } 100% { opacity: 1; } }
+@keyframes pf-land {
+  0% { transform: translateY(-6px) scale(1.06); }
+  40% { transform: translateY(1px) scale(0.98, 1.02); }
+  100% { transform: none; }
+}
+@keyframes pf-ring { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes pf-lane { 0% { opacity: 0.45; } 100% { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pf *, .pf-card { animation: none !important; transition: none !important; }
+}

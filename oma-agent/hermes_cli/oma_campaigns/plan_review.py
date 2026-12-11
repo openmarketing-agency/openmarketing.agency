@@ -16,7 +16,8 @@ from hermes_cli.kanban_db_connect import connect_closing
 from hermes_cli.oma_campaigns.connection_state import PLAN_TOOLS, PLAN_TOOLS_AT, effective_sources, plan_review_fields
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _install_lock
 from hermes_cli.oma_campaigns.integrations import integration_catalog
-from hermes_cli.oma_campaigns.schema import validate_record
+from hermes_cli.oma_campaigns.plan_flow_card import ask_for_flow
+from hermes_cli.oma_campaigns.schema import retired_flow, retired_flow_field, validate_record
 from hermes_cli.oma_campaigns.source import read_mapping
 
 AUTHOR = "oma-plan-tools"
@@ -61,7 +62,8 @@ def _card_body(changes: dict) -> str:
         "4. Don't edit the goals. If a goal can no longer be reached or measured with these tools, propose the "
         "change on one Blocked card (`kanban_block` with `needs_input`) for a person to decide.",
         "5. Move open cards that rely on a removed tool to the fallback, or close them with the reason.",
-        f"6. Write `{{\"plans\": [...]}}` with the full revised plan (or `{{}}` if it already fits) to a file, then "
+        f"6. Write `{{\"plans\": [...], \"flow\": {{...}}}}` with the full revised plan and its rewritten flow "
+        "(or `{}` if both already fit) to a file, then "
         f"run `{CLI} plan-save --reviewed <tools_digest> --revision <plans_revision> < <file>` with the values "
         "from plan-tools. If it says the tools or the plan changed, run plan-tools again and redo the review.",
         "Reply with the steps you changed and why.",
@@ -112,24 +114,34 @@ def plan_tools(home: Path, campaign_id: str) -> dict:
         "goals": config.get("goals", []),
         "plans": config.get("plans", []),
         "plans_revision": _digest(config.get("plans", [])),
+        "flow": None if retired_flow(config.get("flow")) else config.get("flow"),
     }
 
 
-def _revised_plans(payload: object) -> list[str] | None:
-    if not isinstance(payload, dict) or set(payload) - {"plans"}:
-        raise ValueError('Supply {"plans": [...]} with the full revised plan, or {} if it already fits.')
+def _revised(payload: object) -> tuple[list[str] | None, dict | None]:
+    if not isinstance(payload, dict) or set(payload) - {"plans", "flow"}:
+        raise ValueError('Supply {"plans": [...], "flow": {...}} with the full revised plan and its flow, or {} if it already fits.')
     plans = payload.get("plans")
     if plans is not None and not (
         isinstance(plans, list) and len(plans) <= _MAX_STEPS
         and all(isinstance(step, str) and step.strip() and len(step) <= _MAX_STEP for step in plans)
     ):
         raise ValueError(f"plans must be a list of at most {_MAX_STEPS} non-empty steps of up to {_MAX_STEP} characters.")
-    return plans
+    flow = payload.get("flow")
+    if flow is not None and not isinstance(flow, dict):
+        raise ValueError("flow must be an object; see the plan flow format in the oma-campaigns skill.")
+    if (field := retired_flow_field(flow)) is not None:
+        raise ValueError(f"invalid OMA campaign {field} (additionalProperties): a card is a title, an agent and a "
+                         "tool or glyph, with no text or hand-off; the goal is one sentence.")
+    return plans, flow
 
 
 def save_plan(home: Path, campaign_id: str, reviewed: str, revision: str, payload: object) -> dict:
-    """Save the reviewed plan and mark it reviewed against the tools read by ``plan-tools``."""
-    plans = _revised_plans(payload)
+    """Save the reviewed plan and its flow, and mark it reviewed against the tools read by ``plan-tools``.
+
+    A plan whose steps change without a new flow loses its old flow, which no longer summarises it.
+    """
+    plans, flow = _revised(payload)
     path = _campaign_config_path(_campaigns_dir(home), campaign_id)
     with _install_lock(path):
         _, config = _campaign(home, campaign_id)
@@ -138,8 +150,14 @@ def save_plan(home: Path, campaign_id: str, reviewed: str, revision: str, payloa
         if _digest(config.get("plans", [])) != revision:
             raise ValueError("The plan changed since plan-tools. Run plan-tools again and redo the review.")
         updated = {**config, **({"plans": plans} if plans is not None else {}),
-                   **plan_review_fields(config, datetime.now(UTC))}
+                   **({"flow": flow} if flow is not None else {}), **plan_review_fields(config, datetime.now(UTC))}
+        if flow is None and plans is not None and plans != config.get("plans"):
+            updated.pop("flow", None)
         validate_record("campaign", updated, path)
         # Replace, not merge: tools dropped since the last review leave the reviewed mapping.
         atomic_config_replace(path, updated)
-    return {"campaign_id": campaign_id, "plans_saved": plans is not None, "reviewed_at": updated[PLAN_TOOLS_AT]}
+    board = updated.get("kanban_board")
+    if "flow" in config and "flow" not in updated and updated.get("installation_state") == "installed" and board:
+        ask_for_flow(home, updated, board)
+    return {"campaign_id": campaign_id, "plans_saved": plans is not None, "flow_saved": flow is not None,
+            "flow_cleared": "flow" in config and "flow" not in updated, "reviewed_at": updated[PLAN_TOOLS_AT]}

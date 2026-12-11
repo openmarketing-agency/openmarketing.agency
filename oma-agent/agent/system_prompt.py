@@ -307,7 +307,7 @@ def _camofox_guidance(agent: Any) -> str:
         # An OMA campaign role (<campaign>__<role>): Camofox is its browser, and its task says how to clear a check.
         guidance = (
             "Camofox is your default browser: open and work on websites with its browser_* tools (browser_navigate "
-            "first). Use browser_exec only when Camofox is unavailable. If a site shows a bot check or CAPTCHA, clear "
+            "first) and never start another browser. If a site shows a bot check or CAPTCHA, clear "
             "it in Camofox with the steps your task and campaign rules give."
         )
         return guidance + (" Find its tools with Tool Search." if deferred else "")

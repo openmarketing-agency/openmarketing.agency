@@ -6,6 +6,7 @@ import sqlite3
 from hermes_constants import get_default_hermes_root
 from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import _main_db_file
+from hermes_cli.oma_campaigns.plan_flow_card import queue_flow_card
 from hermes_cli.oma_campaigns.source import campaign_role_id, checked_id, read_mapping
 
 _FOLLOW_UP_AUTHOR = "oma-completion-follow-up"
@@ -87,3 +88,5 @@ def queue_completion_follow_up(conn: sqlite3.Connection, task_id: str) -> None:
         assignee=orchestrator, created_by=_FOLLOW_UP_AUTHOR, workspace_kind="scratch",
         parents=(task_id,), inherit_parent_notifications=False,
     )
+    # Campaigns already running get their plan flow asked for on the next handoff, with no resume needed.
+    queue_flow_card(conn, record, board)

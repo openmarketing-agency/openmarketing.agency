@@ -1,0 +1,23 @@
+# A Technical SEO campaign's plan as an overview: three phases of small cards, then the goal.
+# Each card is a title, who does it, and its tool or step icon. `from` points at the campaign's `plans`
+# items the card stands for; the Console shows them when the card is opened.
+phases:
+  - name: Baseline
+    when: Weeks 0–2
+    steps:
+      - {title: Search Console, agent: orchestrator, tool: google-search-console, from: [4]}
+      - {title: Speed and crawl, agent: technical-auditor, tool: dataforseo, from: [2, 3]}
+      - {title: Fix list, agent: technical-auditor, glyph: priorities, from: [5, 6]}
+  - name: Fix
+    when: Weeks 2–6
+    steps:
+      - {title: Write fixes, agent: technical-auditor, glyph: fix, from: [7, 8, 9, 10]}
+      - {title: Pull request, agent: publisher, tool: github, from: [11]}
+      - {title: Merge and deploy, agent: you, glyph: deploy, from: [1, 11]}
+  - name: Keep healthy
+    when: Week 6 on
+    steps:
+      - {title: Verify live, agent: publisher, glyph: re-check, from: [11]}
+      - {title: Weekly check, agent: technical-auditor, tool: dataforseo, from: [12]}
+      - {title: Review, agent: orchestrator, glyph: report, from: [14]}
+goal: Searchers reach fast, indexed pages that lead to sign-ups.
