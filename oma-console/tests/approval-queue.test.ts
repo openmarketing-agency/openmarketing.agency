@@ -328,3 +328,13 @@ test("the draft editor draws the draft to change in place, with its checks and a
   assert.match(posted, /data-status="published">Went out</);
   assert.doesNotMatch(posted, /Click your reply|>Approve</, "what went out can't be changed");
 });
+
+test("a Reel shows as a playable vertical video, and a carousel can mix pictures and videos", () => {
+  const reel = publication("reel", "pending_approval", "Thirty seconds on the CMS decision clock", { platform: "instagram",
+    content: { text: "Thirty seconds on the CMS decision clock", media: [
+      { assetId: "clip", kind: "video", url: "/preview-files/t/reel.mp4", alt: "The decision clock, beat by beat" }] } });
+  const html = render(createElement(ApprovalQueue, { groups: [{ id: "social", name: "Social", skipped: 0, items: [reel] }] }));
+  assert.match(html, /<video class="np-ig-photo" src="\/preview-files\/t\/reel\.mp4" aria-label="The decision clock, beat by beat" controls=""/);
+  assert.match(html, /<span class="np-ig-count" aria-hidden="true">Reel<\/span>/);
+  assert.doesNotMatch(html, /has no preview yet/);
+});

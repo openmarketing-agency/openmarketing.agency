@@ -98,14 +98,27 @@ export function images(item: Item) {
   return item.content.media.filter(({ kind, url }) => kind === "image" && url);
 }
 
+/** The pictures and videos a reviewer can see, in the post's order. */
+export function visuals(item: Item) {
+  return item.content.media.filter(({ kind, url }) => (kind === "image" || kind === "video") && url);
+}
+
+/** One picture or video as it shows in the post; a video plays muted in place, as the feed plays it. */
+export function Visual({ media, className }: { media: Item["content"]["media"][number]; className?: string }) {
+  if (media.kind === "video") {
+    return <video className={className} src={media.url} aria-label={media.alt || "Video"} controls muted loop playsInline preload="metadata" />;
+  }
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className={className} src={media.url} alt={media.alt} referrerPolicy="no-referrer" />;
+}
+
 export function Media({ item, className, limit = 4 }: { item: Item; className?: string; limit?: number }) {
-  const shown = images(item).slice(0, limit);
+  const shown = visuals(item).slice(0, limit);
   const files = item.content.media.length - shown.length;
   if (!shown.length && !files) return null;
   return <>
     {shown.length > 0 && <div className={"np-media" + (className ? " " + className : "")} data-count={shown.length}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {shown.map(({ url, alt, assetId }) => <img key={assetId + url} src={url} alt={alt} referrerPolicy="no-referrer" />)}
+      {shown.map((media) => <Visual key={media.assetId + media.url} media={media} />)}
     </div>}
     {files > 0 && <p className="np-files">{files} {files === 1 ? "attachment" : "attachments"} without a preview</p>}
   </>;

@@ -9,10 +9,12 @@ import type { ReactNode } from "react";
 import { ChevronUp, Ellipsis, Heart, ListFilter, MessageCircle, Music2, Play, Share2, ThumbsDown, ThumbsUp } from "lucide-react";
 
 import { draftShape, personName } from "@/lib/draft-identity";
-import { Face, OtherFace, Rich, Words, count, images, useAgo, who, type DraftEdit, type Item, type Target, type TheirPost } from "./parts";
+import { Face, OtherFace, Rich, Visual, Words, count, images, useAgo, who, type DraftEdit, type Item, type Target, type TheirPost } from "./parts";
 
 function Player({ item, poster }: { item?: Item; poster?: string }) {
   const still = poster ?? (item ? images(item)[0]?.url : undefined);
+  const film = item?.content.media.find(({ kind, url }) => kind === "video" && url);
+  if (film) return <div className="np-yt-player"><Visual media={film} /></div>;
   return <div className="np-yt-player" aria-hidden="true">
     {/* eslint-disable-next-line @next/next/no-img-element */}
     {still && <img src={still} alt="" referrerPolicy="no-referrer" />}

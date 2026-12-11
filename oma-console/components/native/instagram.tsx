@@ -9,25 +9,25 @@ import { useState, type ReactNode } from "react";
 import { Bookmark, Camera, ChevronLeft, ChevronRight, Heart, MessageCircle, MoreHorizontal, Send } from "lucide-react";
 
 import { draftShape, personName } from "@/lib/draft-identity";
-import { Face, OtherFace, Rich, Words, count, images, useAgo, who, type DraftEdit, type Item, type TheirPost } from "./parts";
+import { Face, OtherFace, Rich, Visual, Words, count, useAgo, visuals, who, type DraftEdit, type Item, type TheirPost } from "./parts";
 
 function Photos({ item }: { item: Item }) {
-  const shown = images(item);
+  const shown = visuals(item);
   const [at, setAt] = useState(0);
   const index = Math.min(at, Math.max(0, shown.length - 1));
   if (!shown.length) {
     return <div className="np-ig-photo np-ig-empty"><Camera size={28} aria-hidden="true" /><span>
-      {item.content.media.length ? "The image has no preview yet" : "Instagram posts need an image"}</span></div>;
+      {item.content.media.length ? "The media has no preview yet" : "Instagram posts need an image or a video"}</span></div>;
   }
   const picture = shown[index];
   return <div className="np-ig-frame">
-    {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img className="np-ig-photo" src={picture.url} alt={picture.alt} referrerPolicy="no-referrer" />
+    <Visual key={picture.assetId + picture.url} media={picture} className="np-ig-photo" />
+    {picture.kind === "video" && shown.length === 1 && <span className="np-ig-count" aria-hidden="true">Reel</span>}
     {shown.length > 1 && <>
       <span className="np-ig-count" aria-hidden="true">{index + 1}/{shown.length}</span>
-      {index > 0 && <button type="button" className="np-ig-step" data-side="left" aria-label="Previous image" onClick={() => setAt(index - 1)}>
+      {index > 0 && <button type="button" className="np-ig-step" data-side="left" aria-label="Previous slide" onClick={() => setAt(index - 1)}>
         <ChevronLeft size={16} /></button>}
-      {index < shown.length - 1 && <button type="button" className="np-ig-step" data-side="right" aria-label="Next image" onClick={() => setAt(index + 1)}>
+      {index < shown.length - 1 && <button type="button" className="np-ig-step" data-side="right" aria-label="Next slide" onClick={() => setAt(index + 1)}>
         <ChevronRight size={16} /></button>}
     </>}
   </div>;
@@ -81,7 +81,7 @@ export function InstagramLook({ item, edit }: { item: Item; edit?: DraftEdit }) 
         <strong>{user}</strong><MoreHorizontal size={18} aria-hidden="true" className="np-ig-more" />
       </header>
       <Photos item={item} />
-      <Acts dots={images(item).length} />
+      <Acts dots={visuals(item).length} />
       <div className="np-ig-caption">
         <strong>{user}</strong>{" "}
         <Words className="np-ig-words" value={content.text} edit={edit} label="the caption" />
