@@ -12,19 +12,19 @@ import { PreviewModal } from "@/components/preview-modal";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { CrewAvatar, Cushion } from "@/components/design-system";
 import { chatMinimizedCookieValue, chatPageHref, chatPagePath, chatReturnHref } from "@/lib/chat-panel";
+import { RailNavigate } from "@/components/rail-navigate";
+import { railDestinationOf, railGroups, type RailId } from "@/lib/console-rail";
 import "./console-shell.css";
 
-type Destination = { href: string; label: string; icon: ReactNode };
-
 /** The rail's icons, drawn as in the design: 20px, 2px strokes (2.3 on the current page). */
-const icons = {
+const icons: Record<RailId, ReactNode> = {
   campaigns: <><path d="m3 11 18-5v12L3 14v-3z" /><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" /></>,
   approvals: <><rect x="8" y="2" width="8" height="4" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="m9 14 2 2 4-4" /></>,
   calendar: <>
     <path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" />
     <path d="M8 14h.01" /><path d="M12 14h.01" /><path d="M16 14h.01" /><path d="M8 18h.01" /><path d="M12 18h.01" /><path d="M16 18h.01" />
   </>,
-  assets: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
+  brand: <path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528" />,
   incidents: <><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></>,
   apps: <>
     <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
@@ -37,33 +37,13 @@ const icons = {
   </>,
 };
 
-/** The rail's groups, separated by a rule. */
-const groups: Destination[][] = [
-  [
-    { href: "/dashboard", label: "Campaigns", icon: icons.campaigns },
-    { href: "/approvals", label: "Approvals", icon: icons.approvals },
-    { href: "/calendar", label: "Calendar", icon: icons.calendar },
-    { href: "/previews", label: "Assets", icon: icons.assets },
-  ],
-  [
-    { href: "/incidents", label: "Incidents", icon: icons.incidents },
-    { href: "/apps", label: "Apps", icon: icons.apps },
-    { href: "/external-mcps", label: "External MCPs", icon: icons.mcps },
-  ],
-  [{ href: "/settings", label: "Settings", icon: icons.settings }],
-];
-const destinations = groups.flat();
-
-/** The rail item a path belongs to; a campaign's own pages belong to Campaigns. */
-function destinationOf(pathname: string) {
-  if (pathname.startsWith("/campaigns/") || pathname.startsWith("/workspace/")) return destinations[0];
-  return destinations.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`));
-}
 // Pages that carry the open chat along when the user moves to them.
 const chatless = new Set(["/apps", "/external-mcps", "/incidents"]);
 
 type ConsoleProps = {
   email?: string; children: ReactNode; conversation?: ReactNode;
+  /** The brand switcher under the logo. The layout streams it in, so the rail never waits for the workspace. */
+  brand?: ReactNode;
   /** The user folded the chat away last time, as the layout read it from the cookie. */
   chatMinimized?: boolean;
 };
@@ -105,7 +85,7 @@ function PathAwareConsole(props: ConsoleProps) {
     chatLinked={Boolean(chat) || showSetup} chatRequest={chat ?? (showSetup ? "setup" : null)} />;
 }
 
-function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, search = "", selectedChat, chatLinked, chatRequest = null }: ConsoleProps & {
+function ConsoleFrame({ email, brand, children, conversation, chatMinimized, pathname, search = "", selectedChat, chatLinked, chatRequest = null }: ConsoleProps & {
   pathname: string;
   /** The page's query string, carried to the chat page so it can come back to the same view. */
   search?: string;
@@ -134,14 +114,14 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
   // The chat page is the chat, so it can't be folded away there.
   const folded = minimized && !chatPage;
   const back = chatPage ? chatReturnHref(new URLSearchParams(search).get("from"), selectedChat ?? null) : "";
-  const backTo = destinationOf(back.split("?")[0]);
+  const backTo = railDestinationOf(back.split("?")[0]);
 
   function fold(next: boolean) {
     setMinimized(next);
     if (next) setExpanded(false);
     document.cookie = chatMinimizedCookieValue(next);
   }
-  const active = destinationOf(pathname);
+  const active = railDestinationOf(pathname);
 
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 1001px)");
@@ -160,10 +140,11 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="rail-logo" src="/oma-wordmark.svg" alt="OMA" />
         </Link>
-        {groups.map((group, index) => (
+        <RailNavigate value={close}>{brand}</RailNavigate>
+        {railGroups.map((group, index) => (
           <div key={group[0].href} className="rail-group">
             {index > 0 && <span className="rail-rule" aria-hidden="true" />}
-            {group.map(({ href, label, icon }) => {
+            {group.map(({ id, href, label }) => {
               const current = href === active?.href;
               return (
                 <Link key={href} className="rail-item"
@@ -172,7 +153,7 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
                   aria-current={current ? (pathname === href ? "page" : "location") : undefined}>
                   <span className="rail-icon">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={current ? 2.3 : 2}
-                      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icon}</svg>
+                      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icons[id]}</svg>
                   </span>
                   <span className="rail-label">{label}</span>
                 </Link>
