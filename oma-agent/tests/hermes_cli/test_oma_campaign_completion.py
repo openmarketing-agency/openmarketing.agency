@@ -72,6 +72,29 @@ def test_worker_completion_dispatches_a_plan_advancing_follow_up(campaign):
         assert {task.id for task in kb.list_tasks(conn)} == {task_id, follow_up.id}
 
 
+@pytest.mark.parametrize("profile", [ORCHESTRATOR, WORKER])
+def test_each_profile_runs_one_card_at_a_time(campaign, profile):
+    assert campaign(["lifecycle", "demo", "resumed"]) == 0
+    other = WORKER if profile == ORCHESTRATOR else ORCHESTRATOR
+    with connect_closing(board=BOARD) as conn:
+        cards = [kb.create_task(conn, title=f"Batch {n}", assignee=profile) for n in (1, 2, 3)]
+        unrelated = kb.create_task(conn, title="Other role's card", assignee=other)
+        spawned = []
+        dispatch_once(conn, board=BOARD, spawn_fn=lambda task, _: spawned.append(task.id))
+        running, = [task_id for task_id in spawned if task_id in cards]
+        assert unrelated in spawned
+        waiting = [kb.get_task(conn, task_id) for task_id in cards if task_id != running]
+        assert [task.status for task in waiting if task] == ["ready", "ready"]
+        assert kb.claim_task(conn, waiting[0].id if waiting[0] else "") is None
+
+        current = kb.get_task(conn, running)
+        assert current is not None
+        assert kb.complete_task(conn, running, summary="Done.", expected_run_id=current.current_run_id)
+        spawned.clear()
+        dispatch_once(conn, board=BOARD, spawn_fn=lambda task, _: spawned.append(task.id))
+        assert len([task_id for task_id in spawned if task_id in cards]) == 1
+
+
 def test_completions_before_the_follow_up_starts_join_it(campaign):
     assert campaign(["lifecycle", "demo", "resumed"]) == 0
     with connect_closing(board=BOARD) as conn:

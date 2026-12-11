@@ -2116,8 +2116,8 @@ def _claim_and_open_run(
     *, event_extra: Optional[dict] = None, expect_assignee: Optional[str] = None,
 ) -> Optional[int]:
     """Open a run using a status/assignee CAS. Caller holds the write transaction."""
-    from hermes_cli.oma_campaigns.admission import board_work_paused
-    if board_work_paused(conn, task_id=task_id):
+    from hermes_cli.oma_campaigns.admission import board_work_paused, profile_busy
+    if board_work_paused(conn, task_id=task_id) or profile_busy(conn, task_id):
         return None
     cur = conn.execute(
         f"""
