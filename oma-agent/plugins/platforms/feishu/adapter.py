@@ -93,7 +93,7 @@ from gateway.platforms.base import (
 )
 from gateway.platforms.event import MessageEvent, MessageType, ProcessingOutcome
 from gateway.platforms.helpers import caption_is_command, prompt_id_counter, send_chunks
-from .cards import map_chat_type, pop_validated_prompt_state, resolve_source_chat_type, validate_card_action
+from .cards import FeishuReplyButtonsMixin, map_chat_type, pop_validated_prompt_state, resolve_source_chat_type, validate_card_action
 from .adapter_choice_cards import FeishuChoiceCardsMixin
 from .adapter_synthetic_events import FeishuSyntheticEventsMixin
 from gateway.status import acquire_scoped_lock
@@ -1288,7 +1288,7 @@ def _sdk_build(request_cls: Any, **fields: Any) -> Any:
     return builder.build()
 
 
-class FeishuAdapter(FeishuChoiceCardsMixin, FeishuSyntheticEventsMixin, BasePlatformAdapter):
+class FeishuAdapter(FeishuChoiceCardsMixin, FeishuReplyButtonsMixin, FeishuSyntheticEventsMixin, BasePlatformAdapter):
     """Feishu/Lark bot adapter."""
     sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
     # Answers /p/<profile>/... on the default listener for a served secondary (shared_ingress).
@@ -2206,8 +2206,8 @@ class FeishuAdapter(FeishuChoiceCardsMixin, FeishuSyntheticEventsMixin, BasePlat
         """Synchronous SDK card-action callback.
 
         Approval/update-prompt/clarify/picker buttons return the settled card inline (the only
-        reliable way to sync all clients) and schedule any async resolution; other clicks are routed
-        as synthetic commands via ``_handle_card_action_event``.
+        reliable way to sync all clients) and schedule any async resolution; a reply button settles
+        once its tapper is admitted (``cards.reply_buttons``); other clicks become synthetic commands.
         """
         loop = self._loop
         if not self._loop_accepts_callbacks(loop):

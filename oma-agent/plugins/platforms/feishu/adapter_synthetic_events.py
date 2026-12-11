@@ -101,12 +101,7 @@ class FeishuSyntheticEventsMixin:
                 synthetic_text += f" {json.dumps(action_value, ensure_ascii=False)}"
             except (TypeError, ValueError):  # non-JSON value: route the bare tag
                 logger.debug("[Feishu] Card action value is not JSON-serializable", exc_info=True)
-        # Keep every operator id tier: allowlists may name the tenant user_id or union_id.
-        sender_id = SimpleNamespace(
-            open_id=open_id,
-            user_id=str(getattr(operator, "user_id", "") or "") or None,
-            union_id=str(getattr(operator, "union_id", "") or "") or None,
-        )
+        sender_id = self._card_operator_id(operator)
         # Same gate as reactions; the callback carries no chat type either.
         chat_type = await self._synthetic_chat_type(chat_id)
         reject = self._admit_synthetic(sender_id, chat_id=chat_id, chat_type=chat_type)
@@ -128,22 +123,38 @@ class FeishuSyntheticEventsMixin:
         """
         return "p2p" if (await self.get_chat_info(chat_id)).get("raw_mode") == "p2p" else "group"
 
-    async def _dispatch_synthetic_event(
-        self, *, text: str, message_type: MessageType, chat_id: str, sender_id: Any, event_chat_type: str,
-        raw_message: Any, message_id: str,
-    ) -> None:
-        """Wrap a reaction/card click as a MessageEvent and run it through the guarded pipeline."""
+    @staticmethod
+    def _card_operator_id(operator: Any) -> SimpleNamespace:
+        """A card clicker as a message sender id. Every id tier is kept: allowlists may name the tenant
+        user_id or union_id."""
+        def tier(name: str) -> Optional[str]:
+            return str(getattr(operator, name, "") or "") or None
+
+        return SimpleNamespace(open_id=tier("open_id"), user_id=tier("user_id"), union_id=tier("union_id"))
+
+    async def _synthetic_source(
+        self, *, chat_id: str, sender_id: Any, event_chat_type: str, thread_id: Optional[str] = None,
+    ) -> Any:
+        """The source a message from *sender_id* in this chat (and thread) gets, so the turn lands in their
+        session there."""
         sender_profile = await self._resolve_sender_profile(sender_id)
         chat_info = await self.get_chat_info(chat_id)
-        source = self.build_source(
+        return self.build_source(
             chat_id=chat_id,
             chat_name=chat_info.get("name") or chat_id or "Feishu Chat",
             chat_type=resolve_source_chat_type(chat_info=chat_info, event_chat_type=event_chat_type),
             user_id=sender_profile["user_id"],
             user_name=sender_profile["user_name"],
-            thread_id=None,
+            thread_id=thread_id,
             user_id_alt=sender_profile["user_id_alt"],
         )
+
+    async def _dispatch_synthetic_event(
+        self, *, text: str, message_type: MessageType, chat_id: str, sender_id: Any, event_chat_type: str,
+        raw_message: Any, message_id: str,
+    ) -> None:
+        """Wrap a reaction/card click as a MessageEvent and run it through the guarded pipeline."""
+        source = await self._synthetic_source(chat_id=chat_id, sender_id=sender_id, event_chat_type=event_chat_type)
         synthetic_event = MessageEvent(
             text=text, message_type=message_type, source=source, raw_message=raw_message,
             message_id=message_id, channel_prompt=self._resolve_channel_prompt(chat_id),

@@ -17,7 +17,7 @@ from agent.i18n import t
 from gateway.platforms.helpers import prompt_id_counter
 from gateway.platforms.base import SendResult, describe_proxy_error, env_proxy_for_redaction
 
-from .cards import validate_card_action
+from .cards import REPLY_BUTTON_KEY, validate_card_action
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +32,7 @@ class FeishuChoiceCardsMixin:
         ("hermes_update_prompt_action", "_handle_update_prompt_card_action"),
         ("hermes_clarify_action", "_handle_clarify_card_action"),
         ("hermes_choice_picker_action", "_handle_choice_picker_card_action"),
+        (REPLY_BUTTON_KEY, "_handle_reply_button_card_action"),  # cards.reply_buttons
     )
 
     def _init_choice_card_state(self) -> None:
@@ -143,14 +144,17 @@ class FeishuChoiceCardsMixin:
         state = self._clarify_state.pop(clarify_id, None)
         if not state or not state.get("message_id") or not self._client:
             return
-        from plugins.platforms.feishu import adapter as facade
-
-        card = self._settled_clarify_card(state, notice, "grey")
-        body = facade._sdk_build(facade.PatchMessageRequestBody, content=json.dumps(card, ensure_ascii=False))
-        request = facade._sdk_build(facade.PatchMessageRequest, message_id=state["message_id"], request_body=body)
-        response = await self._run_blocking(self._client.im.v1.message.patch, request)
+        response = await self._patch_card(state["message_id"], self._settled_clarify_card(state, notice, "grey"))
         if not self._response_succeeded(response):
             logger.debug("[Feishu] Retiring clarify card %s rejected: code=%s", clarify_id, getattr(response, "code", None))
+
+    async def _patch_card(self, message_id: str, card: dict[str, Any]) -> Any:
+        """Replace a sent card with *card* for every member (both must declare ``update_multi``); the SDK response."""
+        from plugins.platforms.feishu import adapter as facade
+
+        body = facade._sdk_build(facade.PatchMessageRequestBody, content=json.dumps(card, ensure_ascii=False))
+        request = facade._sdk_build(facade.PatchMessageRequest, message_id=message_id, request_body=body)
+        return await self._run_blocking(self._client.im.v1.message.patch, request)
 
     # --- finite-choice picker ---
     async def send_choice_picker(
