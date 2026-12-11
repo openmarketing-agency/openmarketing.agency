@@ -259,7 +259,7 @@ const streamEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("error"), status: z.number().int(), message: z.string() }),
 ]);
 
-export type DesignEvent = { type: "delta"; text: string } | { type: "read"; path: string } | { type: "retry"; message: string };
+export type DesignEvent = { type: "delta"; text: string } | { type: "retry"; message: string };
 
 function oldRequestShape(error: unknown) {
   return error instanceof WorkspaceRequestError && error.status === 422 && error.message === "Check the document layout request.";
@@ -339,8 +339,8 @@ async function streamDraft(request: DraftRequest, onEvent: (event: DesignEvent) 
       text += event.text;
       onEvent(event);
     } else if (event.type === "read") {
+      // Kept server-side as grounding evidence; the reader keeps the usual progress message.
       evidence.set(event.path, event.text);
-      onEvent({ type: "read", path: event.path });
     } else if (event.type === "done") {
       completed = true;
     } else {

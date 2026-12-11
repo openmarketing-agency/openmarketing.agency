@@ -87,6 +87,9 @@ export async function POST(request: Request) {
         if (!open) return;
         try { controller.enqueue(encoder.encode(JSON.stringify(event) + "\n")); } catch { open = false; }
       };
+      // Proxies such as Cloudflare drop a response that stays silent for about 100 seconds, and an agent
+      // may think longer than that between events (a brand design reads files, then writes the page whole).
+      const keepalive = setInterval(() => send({ type: "ping" }), 15_000);
       try {
         // Generation continues if the reader leaves, so the finished design is still saved.
         // Brand pages are designed by the agent from the brand directory rather than from the Markdown alone.
@@ -98,6 +101,7 @@ export async function POST(request: Request) {
           ...(error instanceof DocumentLayoutValidationError && { retryHint: error.retryHint }),
           message: error instanceof WorkspaceRequestError ? error.message : "Couldn’t design this page. Try again." });
       } finally {
+        clearInterval(keepalive);
         if (open) controller.close();
       }
     },
