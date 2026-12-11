@@ -1528,8 +1528,8 @@ def main(argv=None) -> int:
     save.add_argument("--revision", type=int)
     commands.add_parser("show", help="Read a saved publication or draft by ID").add_argument("id")
     calendar = commands.add_parser("calendar", help="List this campaign's publications by release time, from now")
-    calendar.add_argument("--days", type=int, default=14, choices=range(1, 63), metavar="1-62",
-                          help="How many days ahead to read (default 14)")
+    calendar.add_argument("--days", type=int, required=True, choices=range(1, 63), metavar="1-62",
+                          help="How many days ahead to read")
     facts = commands.add_parser("facts", help="Read the answers saved for listing forms")
     facts.add_argument("--save", action="store_true",
                        help="Save answers you worked out, as {\"<question>\": \"<answer>\"} on stdin, and queue "

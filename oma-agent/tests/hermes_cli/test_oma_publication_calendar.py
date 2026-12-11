@@ -76,7 +76,10 @@ def test_agents_read_their_campaign_calendar_from_now(home, monkeypatch, capsys)
     soon, far = save(home, scheduled_at="2035-01-05T00:00:00Z"), save(home, scheduled_at="2035-01-25T00:00:00Z")
     monkeypatch.setattr(publications, "get_hermes_home", lambda: home / "profiles/demo__orchestrator")
     capsys.readouterr()
-    assert publications.main(["calendar"]) == 0
+    with pytest.raises(SystemExit):
+        publications.main(["calendar"])
+    capsys.readouterr()
+    assert publications.main(["calendar", "--days", "14"]) == 0
     listed = by_id(json.loads(capsys.readouterr().out))
     assert soon["id"] in listed and far["id"] not in listed
     assert publications.main(["calendar", "--days", "30"]) == 0
