@@ -283,3 +283,11 @@ export async function confirmOnboarding() {
 export async function requestOnboardingChanges(text: string) {
   await workspaceRequest("/workspace/onboarding/changes", { text }, "POST");
 }
+
+/** Gives the plan revision that is running more guidance. Its worker takes it in at the next step. */
+export async function steerOnboardingChanges(text: string) {
+  const reply = await workspaceRequest("/workspace/onboarding/steer", { text }, "POST");
+  if (!z.object({ steered: z.literal(true) }).safeParse(reply).success) {
+    throw new WorkspaceRequestError(502, "oma-agent did not confirm your guidance. Update the Agent and try again.");
+  }
+}

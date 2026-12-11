@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 
 import {
-  confirmPlan, requestPlanChanges, type ChangesState, type ConfirmState,
+  confirmPlan, requestPlanChanges, steerPlanChanges, type ChangesState, type ConfirmState,
 } from "@/app/actions/onboarding";
 import {
   ChannelChip, HarborWord, CrewAvatar, CrewStack, Cushion, mascots, objects, roleLabel, Scene, type HarborTone, type ObjectName,
@@ -21,7 +21,7 @@ import type { CampaignPreview } from "@/lib/onboarding-findings";
 import type { OnboardingProgress } from "@/lib/server/onboarding-progress";
 
 import { campaignCount, campaignLook, campaignWord } from "../campaign-look";
-import { asked, landed, placed, PlanChat, PlanChatDock, usePlanChat } from "./plan-chat";
+import { asked, landed, placed, PlanChat, PlanChatDock, steered, unsteered, usePlanChat } from "./plan-chat";
 import { OnboardingHeader } from "../onboarding-header";
 import { useOnboardingProgress, useTabTitle } from "../use-onboarding-progress";
 
@@ -60,6 +60,8 @@ export function PlanView({ initial, site }: { initial: OnboardingProgress; site:
   const [drafts, setDrafts] = useState<string[]>([]);
   const [shown, setShown] = useState(changes);
   const chat = usePlanChat(site);
+  const [steering, setSteering] = useState(false);
+  const [steerError, setSteerError] = useState<string>();
 
   if (changes !== shown) {
     setShown(changes);
@@ -88,10 +90,28 @@ export function PlanView({ initial, site }: { initial: OnboardingProgress; site:
   const opening = campaigns.length ? `Here’s your plan: ${campaignCount(campaigns.length).toLowerCase()} to start with. Tell me what to add, drop or change, and I’ll update the plan.`
     : "Tell me what to add, drop or change, and I’ll update the plan.";
   const ask = (text: string) => {
+    setSteerError(undefined);
     chat.update((state) => asked(state, text, campaigns, opening));
     const form = new FormData();
     form.set("changes", text);
     startTransition(() => send(form));
+  };
+  const steer = async (text: string) => {
+    setSteering(true);
+    setSteerError(undefined);
+    // Shown at once, so a revision that lands meanwhile replies after it.
+    chat.update((state) => steered(state, text));
+    try {
+      const result = await steerPlanChanges(text);
+      if (result.ok) return true;
+      setSteerError(result.idle ? "The revision already finished. Send that as a new change." : result.error);
+    } catch {
+      setSteerError("Couldn’t send your guidance. Try again.");
+    } finally {
+      setSteering(false);
+    }
+    chat.update((state) => unsteered(state, text));
+    return false;
   };
   const askToAdd = (form: FormData) => {
     chat.update((state) => asked(state, `Add a campaign: ${String(form.get("changes") ?? "").trim()}`, campaigns, opening));
@@ -190,7 +210,8 @@ export function PlanView({ initial, site }: { initial: OnboardingProgress; site:
       </div>
       </div>
       {!chat.folded && <PlanChat messages={chat.state.messages} opening={chat.state.opening ?? opening} ideas={ideas} revising={revising} sending={sending}
-        error={changes.error} onSend={ask} onFold={() => chat.update((state) => ({ ...state, folded: true }))} />}
+        steering={steering} error={steerError ?? changes.error} onSend={ask} onSteer={steer}
+        onFold={() => chat.update((state) => ({ ...state, folded: true }))} />}
       </div>
 
       {panel === "add" && <AddCampaign send={askToAdd} sending={sending} onClose={() => setPanel(null)} />}
