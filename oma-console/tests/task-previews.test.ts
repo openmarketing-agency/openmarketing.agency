@@ -73,3 +73,23 @@ test("reads a profile kit per platform, with copyable fields and its pictures as
   assert.deepEqual(preview.pictures.map(({ name }) => name), ["extra-shot.jpg"], "the kit's own pictures aren't repeated");
   assert.deepEqual(preview.files.map(({ name }) => name), ["brand-sheet.pdf"], "the page, records and fonts stay on the asset page");
 });
+
+test("draws a profile kit per platform with each field to copy and the pictures to download", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { TaskPreviews } = await import("../app/(console)/(workspace)/approvals/task-previews");
+  const html = renderToStaticMarkup(createElement(TaskPreviews, { previews: [{
+    campaign: "social", name: "profile-kit", title: "Profile kit", version: 2, open: "/previews/social/profile-kit?version=2",
+    pictures: [], files: [{ name: "brand-sheet.pdf", url: "/preview-files/t/brand-sheet.pdf" }],
+    kit: [{ platform: "instagram", account: "@precertly2026", where: "Instagram app → Edit profile",
+      fields: [{ label: "Name", value: "Precertly | Prior auth" }, { label: "Bio", value: "Prior auth for 2-20 provider practices." }],
+      avatar: { name: "instagram-avatar.png", url: "/preview-files/t/instagram-avatar.png" } }],
+  }] }));
+  assert.match(html, /<strong>Profile kit<\/strong><a href="\/previews\/social\/profile-kit\?version=2"[^>]*>Open v2/);
+  assert.match(html, /aria-label="Instagram profile"/);
+  assert.match(html, /<span>@precertly2026<\/span>/);
+  assert.match(html, /<dt>Bio<button type="button" class="kit-copy" aria-label="Copy Instagram bio">.*<\/dt><dd>Prior auth for 2-20 provider practices\.<\/dd>/);
+  assert.match(html, /<img src="\/preview-files\/t\/instagram-avatar\.png" alt="Profile picture"\/>/);
+  assert.match(html, /<a href="\/preview-files\/t\/instagram-avatar\.png" download="instagram-avatar\.png">/);
+  assert.match(html, /download="brand-sheet\.pdf">.*brand-sheet\.pdf<\/a>/);
+});
