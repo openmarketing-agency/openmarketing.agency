@@ -433,7 +433,7 @@ test("streams the page as the agent writes it, retries one invalid draft, and sa
     assert.equal(call.message, brandAgentMessage);
     assert.ok(call.prompt.startsWith(brandAgentLayoutPrompt));
     assert.doesNotMatch(call.prompt, /Warm and precise/, "the Markdown is read by the agent, not sent in the prompt");
-    assert.deepEqual(events.filter(({ type }) => type === "read"), [{ type: "read", path: "config.yaml" }]);
+    assert.deepEqual(events.map(({ type }) => type).filter((type) => type !== "delta"), [], "file reads stay server-side");
     assert.equal(layout.generation?.userMessage, brandAgentMessage);
     // The saved design is re-validated on every read against the Markdown plus the files the agent read.
     assert.equal(readDocumentLayout("owner", source).layout?.source, accent);
