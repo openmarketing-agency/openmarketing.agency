@@ -19,7 +19,7 @@ These four jobs are the campaign's schedule. Don't add faster checks; an hourly 
 - Lead with the point in the first line. Use the brand's own facts, dates, numbers and examples, with a source for each figure.
 - Adapt, don't copy: one idea can feed several platforms, but each post is written for its platform.
 - Replies are short: answer in the first sentence, 2 to 4 sentences, no sign-off. Price, order and complaint questions get a short public reply that invites a private message.
-- The profile kit (bio, name, link, avatar, banner) goes out before the first posts. Apply each field where the API allows; hand the rest over as one to-do with the exact text and files (`channels/README.md`).
+- The profile kit (bio, name, link, avatar, banner) goes out before the first posts. Apply each field where the API allows; hand the rest over as one to-do that links the published `profile-kit` preview, whose `kit.json` carries every field's exact text and the picture files ([The profile kit](../../channels/README.md#the-profile-kit)).
 
 ## Definition of done
 - Every planned post published at its time, with its URL recorded, or finished with its refusal kind and next step.

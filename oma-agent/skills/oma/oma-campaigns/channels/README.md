@@ -100,6 +100,27 @@ Find each venue's correction channel yourself, in this order: its edit page sign
 
 Social profile fields (picture, banner, name, bio, link) on X, Reddit and Instagram are such actions through OMA's connectors ([X](x.md#profile), [Reddit](reddit.md#profile), [Instagram](instagram.md#profile)). Plan them as one person step from the start, [written as a to-do](#write-a-person-step-as-a-to-do-with-everything-in-it): the finished kit is the deliverable, so the card asks the person to update the profiles and carries each platform's name, bio, link and website text, the picture and banner files, and where to set them. Don't try the connectors first. Once the person says it's done, check each profile logged out and record the audit.
 
+### The profile kit
+
+Make the kit before the card, and publish it as the campaign preview `profile-kit` so Approvals shows it whole: every field ready to copy and every picture ready to download, on the card itself. A card without the kit's text and files is not a finished person step.
+
+1. The writer writes each platform's fields from the brand record: the display name, the bio at the platform's length, the link and any other field the platform has (category, pronouns, Reddit's About). Exact text, never a placeholder or "TBD".
+2. The designer makes the pictures at each platform's size (Instagram avatar 320 × 320 shown in a circle, X avatar 400 × 400 and header 1500 × 500, Reddit avatar 256 × 256 and banner 1920 × 384) as PNG or JPEG files, from the brand's logo and design system.
+3. Put them in one folder with a `kit.json` and an `index.html` that shows the same thing, and publish it: `hermes --run-module hermes_cli.oma_workspace.previews publish <campaign> profile-kit <folder> --title "Profile kit"`.
+
+```json
+{"platforms": [
+  {"platform": "instagram", "account": "@precertly2026", "where": "Instagram app → Profile → Edit profile",
+   "fields": {"Name": "Precertly | Prior auth", "Bio": "Prior auth for 2-20 provider practices. A clinician signs every submission.", "Link": "https://www.precertly.site/"},
+   "avatar": "instagram-avatar.png"},
+  {"platform": "x", "account": "@precertly", "where": "x.com → Profile → Edit profile",
+   "fields": {"Name": "Precertly", "Bio": "…", "Location": "Remote", "Website": "https://www.precertly.site/"},
+   "avatar": "x-avatar.png", "banner": "x-header.png"}
+]}
+```
+
+`fields` keeps the platform's own field names in the order its edit page shows them; `avatar` and `banner` are file paths inside the preview. Then block the card (`kind: needs_input`) with a reason that names the action and the kit's link from the publish output, for example "Update Precertly's profiles on Instagram and X with the profile kit: <link>". Approvals reads the `kit.json` of the preview the card links and lays it out per platform. A new version of `profile-kit` replaces the kit; link the version you mean.
+
 The rules above never replace a destination the user named, a publication's approval, a pull request's merge decision, a payment, a password or other secret, or a play channel whose `fallback` is `none`. A write or send that needs an account that isn't connected keeps its draft. The work around them keeps moving.
 
 Each social file also lists the formats and media the platform accepts, what to do when the platform says no, and how to handle public questions. OMA checks saved posts against `hermes_cli/oma_campaigns/schemas/platform-rules.json`; keep both in step. The [social publishing guide](../references/social-publishing.md) covers account choice, media sourcing and retries for every platform.
