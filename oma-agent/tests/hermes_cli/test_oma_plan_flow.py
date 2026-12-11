@@ -19,13 +19,14 @@ from tests import oma_campaign_fixtures
 bundle = oma_campaign_fixtures.bundle
 
 FLOW = {
-    "phases": [
-        {"name": "Research", "when": "Weeks 0–2", "steps": [
-            {"title": "Evidence", "agent": "worker", "glyph": "baseline", "from": [1]},
-            {"title": "Gmail", "agent": "publisher", "tool": "gmail"},
-        ]},
-        {"name": "Decide", "steps": [{"title": "Go or no-go", "agent": "you", "glyph": "go-no-go"}]},
+    "steps": [
+        {"title": "Evidence", "text": "Collects dated proof of demand from public sources.", "agent": "worker",
+         "glyph": "baseline", "when": "First", "handoff": "Evidence", "from": [1]},
+        {"title": "Gmail", "text": "Asks five buyers what they would pay.", "agent": "publisher", "tool": "gmail",
+         "when": "Weekly", "handoff": "Replies"},
+        {"title": "Go or no-go", "text": "You decide whether to build it.", "agent": "you", "glyph": "go-no-go"},
     ],
+    "loop": "Next week",
     "goal": "Know whether people want Demo.",
 }
 
@@ -68,12 +69,15 @@ def test_the_flow_saves_with_the_plan_and_reaches_the_console(campaign, capsys, 
 
 
 @pytest.mark.parametrize(("change", "field"), [
-    (lambda flow: flow["phases"][0]["steps"][0].update(title="A title far too long to read at a glance"), "title"),
-    (lambda flow: flow["phases"][0]["steps"][0].pop("glyph"), "phases.0.steps.0"),
-    (lambda flow: flow["phases"][0]["steps"][0].update(glyph="sparkles"), "glyph"),
-    (lambda flow: flow["phases"][0]["steps"][0].update(colour="red"), "phases.0.steps.0"),
-    # A card has no description; the plan text holds the details.
-    (lambda flow: flow["phases"][0]["steps"][0].update(text="Collects dated evidence."), "phases.0.steps.0"),
+    (lambda flow: flow["steps"][0].update(title="A title far too long to read at a glance"), "title"),
+    # A card says what it does in one line; the plan text holds the details.
+    (lambda flow: flow["steps"][0].update(text="Collects dated proof of demand from public sources, " * 3), "text"),
+    (lambda flow: flow["steps"][0].pop("text"), "steps.0"),
+    (lambda flow: flow["steps"][0].pop("glyph"), "steps.0"),
+    (lambda flow: flow["steps"][0].update(glyph="sparkles"), "glyph"),
+    (lambda flow: flow["steps"][0].update(colour="red"), "steps.0"),
+    # The overview is the campaign's loop, not the plan in phases.
+    (lambda flow: flow.update(phases=[{"name": "Research", "steps": flow.pop("steps")}]), "flow"),
 ])
 def test_plan_save_refuses_a_flow_that_would_not_read_at_a_glance(campaign, capsys, monkeypatch, change, field):
     _, _, path, main = campaign
@@ -84,13 +88,12 @@ def test_plan_save_refuses_a_flow_that_would_not_read_at_a_glance(campaign, caps
     assert "flow" not in read_mapping(path)
 
 
-def test_a_flow_has_as_many_phases_and_cards_as_the_plan_needs(campaign, capsys, monkeypatch):
+def test_a_flow_has_as_many_cards_as_the_team_lead_writes(campaign, capsys, monkeypatch):
     _, _, path, main = campaign
-    step = FLOW["phases"][0]["steps"][0]
-    flow = {**FLOW, "phases": [{"name": f"Phase {n}", "steps": [step] * 10} for n in range(1, 7)]}
+    flow = {**FLOW, "steps": FLOW["steps"] * 6}
     code, saved = save(main, capsys, monkeypatch, {"flow": flow})
     assert code == 0 and saved["flow_saved"]
-    assert sum(len(phase["steps"]) for phase in read_mapping(path)["flow"]["phases"]) == 60
+    assert len(read_mapping(path)["flow"]["steps"]) == 18
 
 
 def test_new_steps_without_a_new_flow_drop_the_old_one(campaign, capsys, monkeypatch):
@@ -191,15 +194,21 @@ def test_new_plans_without_a_flow_ask_for_one(campaign, capsys, monkeypatch):
     assert [task.status for task in flow_cards() if task.id != card.id] == ["ready"]
 
 
-def test_a_campaign_saved_with_a_flow_in_the_older_format_still_loads_and_asks_for_a_new_flow(campaign, capsys,
-                                                                                            monkeypatch):
+@pytest.mark.parametrize("older", [
+    # Detailed cards in phases.
+    {"scope": "Free listings only.", "goal": {"text": "Know whether people want Demo."},
+     "phases": [{"name": "Research", "steps": [
+         {"title": "Evidence", "text": "Collects dated evidence.", "agent": "worker", "glyph": "baseline",
+          "handoff": "Evidence"}]}]},
+    # Short cards in phases, which said too little about what the campaign does.
+    {"goal": "Know whether people want Demo.",
+     "phases": [{"name": "Research", "steps": [{"title": "Evidence", "agent": "worker", "glyph": "baseline"}]}]},
+])
+def test_a_campaign_saved_with_a_flow_in_an_older_format_still_loads_and_asks_for_a_new_flow(campaign, capsys,
+                                                                                           monkeypatch, older):
     from hermes_cli.oma_campaigns.plan_flow_card import needs_flow
 
     _, _, path, main = campaign
-    older = {"scope": "Free listings only.", "goal": {"text": "Know whether people want Demo."},
-             "phases": [{"name": "Research", "steps": [
-                 {"title": "Evidence", "text": "Collects dated evidence.", "agent": "worker", "glyph": "baseline",
-                  "handoff": "Evidence"}]}]}
     atomic_config_replace(path, {**read_mapping(path), "flow": older})
     capsys.readouterr()
     assert main(["plan-tools", "demo"]) == 0

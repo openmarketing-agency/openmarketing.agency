@@ -32,18 +32,13 @@ plans:
   - "No customer names or results without written approval."
   - "Benchmarks come only from the published benchmark report."
 flow:
-  phases:
-    - name: Start
-      when: Weeks 0–4
-      steps:
-        - {title: Search Console, agent: orchestrator, tool: google-search-console, from: [2, 6]}
-        - {title: First articles, agent: writer, glyph: article, from: [3]}
-        - {title: WordPress, agent: publisher, tool: wordpress-com, from: [3]}
-    - name: Every week
-      steps:
-        - {title: Questions, agent: researcher, glyph: keywords, from: [4]}
-        - {title: New article, agent: writer, glyph: draft, from: [4, 5]}
-        - {title: Review, agent: orchestrator, glyph: results, from: [6]}
+  steps:
+    - {title: Search Console, text: Reads which searches find the site and which pages slip., agent: orchestrator, tool: google-search-console, when: First, handoff: Queries, from: [2, 6]}
+    - {title: Questions, text: Picks the questions buyers search and ask in the community., agent: researcher, glyph: keywords, when: Weekly, handoff: Topics, from: [3, 4]}
+    - {title: Articles, text: Writes one intent-matched article a week and refreshes slipping pages., agent: writer, glyph: article, when: Weekly, handoff: Drafts, from: [3, 4, 5]}
+    - {title: WordPress, text: Publishes each approved article on the blog., agent: publisher, tool: wordpress-com, when: On approval, handoff: Live pages, from: [3]}
+    - {title: Review, text: Moves effort to the clusters that gain impressions and clicks., agent: orchestrator, glyph: results, when: Weekly, from: [6]}
+  loop: Next week
   goal: Operations managers find the product through search and start a trial.
 ```
 
