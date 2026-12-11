@@ -54,6 +54,7 @@ _PREVIOUS_OMA_SOUL_SHA256 = frozenset({
     "5cce0fea4160de31d4e73ba316a485411293d91f007feae9c4d26384de061305",  # before public files
     "0e84707f62fe6a2e0666c4544a590de35903f30b38f927588846e529fcde8728",  # before marketing voice
     "fb385b0a0ccbf8894e8ee82bb3ed9f41d6b0d01d697ffac3b11f49254a24f7ee",  # before status layout
+    "e5e582f7554e5c078d61e3bf2444eaee803d4129efa58123ccb44e90020c0c57",  # before plain words
 })
 
 # Auto-seeded SOUL.md content that carries zero user intent, so a matching file is safe to upgrade
