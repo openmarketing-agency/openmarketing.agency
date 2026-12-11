@@ -235,13 +235,13 @@ test("the grid counts each type, stacks a series into one card and links each as
   assert.match(html, /<a class="al-card" data-preview-page="" href="\/previews\/youtube-tutorials\/tutorial-2-final">/);
   assert.match(html, /<span class="al-status" data-tone="wait">Waiting for you<\/span><em>v3<\/em>/);
   assert.ok(html.includes("Script ready, not recorded yet"));
-  // Each card shows its asset as it is: the newest issue on the series' card, the doc and the script on paper. No
-  // email or doc runs scripts there.
+  // Each card shows its asset as it is: the newest issue on the series' card, the doc and the script on paper. Its
+  // scripts run, but it can't open a window, a form or a dialog.
   assert.deepEqual(frames(html), [
-    { width: 760, asset: "technical-seo/ranked-issues-and-fix-brief/1/index.html", sandbox: "" },
-    { width: 600, asset: "newsletter/issue-2026-12-08/1/index.html", sandbox: "" },
-    { width: 760, asset: "youtube-tutorials/tutorial-3/1/index.html", sandbox: "" },
-    { width: 600, asset: "newsletter/newsletter-templates/1/index.html", sandbox: "" },
+    { width: 760, asset: "technical-seo/ranked-issues-and-fix-brief/1/index.html", sandbox: "allow-scripts" },
+    { width: 600, asset: "newsletter/issue-2026-12-08/1/index.html", sandbox: "allow-scripts" },
+    { width: 760, asset: "youtube-tutorials/tutorial-3/1/index.html", sandbox: "allow-scripts" },
+    { width: 600, asset: "newsletter/newsletter-templates/1/index.html", sandbox: "allow-scripts" },
   ]);
   assert.match(html, /<video src="\/preview-files\/[^/"]+\/teaser\.mp4#t=0\.5" preload="metadata"/);
   assert.match(html, /<span class="al-type">.*?<\/svg>Brief<\/span>/);

@@ -40,7 +40,7 @@ const frameWidths: Record<AssetType, number> = { email: 600, template: 600, doc:
 /** The asset's own page, scaled down; a drawn stand-in when it has no page to show. */
 function Live({ asset }: { asset: LibraryAsset }) {
   if (asset.page) {
-    return <LiveFrame src={asset.page} width={frameWidths[asset.type]} title={asset.title} scripts={asset.type === "page"} />;
+    return <LiveFrame src={asset.page} width={frameWidths[asset.type]} title={asset.title} />;
   }
   return <span className="al-stand-in"><b>{asset.title}</b><i className="al-ln" /><i className="al-ln" /><i className="al-ln" data-short="" /></span>;
 }
