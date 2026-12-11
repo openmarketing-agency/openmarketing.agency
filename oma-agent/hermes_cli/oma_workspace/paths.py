@@ -1,8 +1,9 @@
 """Path checks and bounded reads for managed agent state."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
+import re
 from secrets import token_hex
 import stat
 
@@ -10,6 +11,18 @@ from .errors import WorkspaceError
 
 
 MAX_FILE_SIZE = 256 * 1024
+
+
+def relative_path(value):
+    if not isinstance(value, str) or len(value) > 512:
+        return None
+    parts = value.split("/")
+    if len(parts) > 16 or any(
+        not part or part.startswith(".") or re.search(r"[\\:#?%\x00-\x1f\x7f]", part)
+        for part in parts
+    ):
+        return None
+    return parts
 
 
 def managed_path(root: Path, *parts: str) -> Path:
@@ -28,6 +41,17 @@ def open_directory(path, parent=None):
         yield fd
     finally:
         os.close(fd)
+
+
+@contextmanager
+def open_relative_file(directory, parts):
+    if parts is None:
+        raise WorkspaceError(422, "The workspace file has an invalid path.")
+    # Open every component relative to the record, with symlinks disabled.
+    with ExitStack() as handles:
+        for part in parts[:-1]:
+            directory = handles.enter_context(open_directory(part, directory))
+        yield directory, parts[-1]
 
 
 def read_file(directory, name="config.yaml", *, max_size=MAX_FILE_SIZE):
