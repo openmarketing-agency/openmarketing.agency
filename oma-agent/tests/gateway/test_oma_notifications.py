@@ -1116,3 +1116,15 @@ def test_a_launch_alert_carries_only_the_launch_page():
     alert = build_alert("launch", item, "https://console.example")
     assert alert.buttons == () and not alert.reply_hint and not alert.typed_hint
     assert "https://www.producthunt.com/posts/demo" in alert.text and "Product Hunt" in alert.text
+
+
+def test_malformed_managed_config_turns_alerts_off_instead_of_stopping_delivery(workspace, tmp_path, monkeypatch):
+    """ruamel reads the managed config, so its parse error must disable alerts, not escape the tick loop."""
+    home, _, _ = workspace
+    configure(home)
+    assert OmaNotifications(home).settings().enabled is True
+    managed = tmp_path / "managed"
+    managed.mkdir()
+    (managed / "config.yaml").write_text("gateway: [unclosed\n", encoding="utf-8")
+    monkeypatch.setenv("HERMES_MANAGED_DIR", str(managed))
+    assert OmaNotifications(home).settings().enabled is False
