@@ -72,6 +72,29 @@ def test_worker_completion_dispatches_a_plan_advancing_follow_up(campaign):
         assert {task.id for task in kb.list_tasks(conn)} == {task_id, follow_up.id}
 
 
+def test_completions_before_the_follow_up_starts_join_it(campaign):
+    assert campaign(["lifecycle", "demo", "resumed"]) == 0
+    with connect_closing(board=BOARD) as conn:
+        first = kb.create_task(conn, title="Write Monday's post", assignee=WORKER)
+        assert kb.complete_task(conn, first, summary="Monday's post is saved.")
+        second = kb.create_task(conn, title="Write Tuesday's post", assignee=WORKER)
+        add_notify_sub(conn, task_id=second, platform="telegram", chat_id="chat", delivery_mode="notify+wake")
+        assert kb.complete_task(conn, second, summary="Tuesday's post is saved.")
+
+        follow_up, = [task for task in kb.list_tasks(conn) if task.id not in {first, second}]
+        assert set(kb.parent_ids(conn, follow_up.id)) == {first, second}
+        assert list_notify_subs(conn, follow_up.id) == []
+        assert any(second in comment.body for comment in kb.list_comments(conn, follow_up.id))
+        context = kb.build_worker_context(conn, follow_up.id)
+        assert "Monday's post is saved." in context and "Tuesday's post is saved." in context
+
+        assert kb.claim_task(conn, follow_up.id, expect_assignee=ORCHESTRATOR) is not None
+        third = kb.create_task(conn, title="Write Wednesday's post", assignee=WORKER)
+        assert kb.complete_task(conn, third, summary="Wednesday's post is saved.")
+        newer, = [task for task in kb.list_tasks(conn) if task.id not in {first, second, third, follow_up.id}]
+        assert kb.parent_ids(conn, newer.id) == [third]
+
+
 def test_follow_up_can_wait_for_human_input_without_holding_independent_work(campaign):
     assert campaign(["lifecycle", "demo", "resumed"]) == 0
     with connect_closing(board=BOARD) as conn:
