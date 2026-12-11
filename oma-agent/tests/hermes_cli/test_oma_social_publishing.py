@@ -185,8 +185,8 @@ def test_a_text_only_instagram_post_is_refused_with_what_to_fix(bundle, clock):
 def _running_claim(home: Path, publication: dict) -> tuple[str, str]:
     with connect_closing(board="campaign-demo") as conn:
         spawned = []
-        dispatch_once(conn, board="campaign-demo", spawn_fn=lambda card, *_: spawned.append(card.id))
-        assert spawned == [publication["task_id"]]
+        dispatch_once(conn, board="campaign-demo", spawn_fn=lambda card, *_: spawned.append((card.id, card.assignee)))
+        assert [card for card, assignee in spawned if assignee == PUBLISHER] == [publication["task_id"]]
     claim = publications.claim_publication(home, "demo", PUBLISHER, publication["id"], publication["revision"])
     return publication["task_id"], claim["claim_token"]
 
@@ -200,6 +200,11 @@ def test_waiting_for_one_delivery_does_not_repeat_the_successful_account(bundle,
     done = publications.finish_publication(home, "demo", PUBLISHER, first["id"], 1, first_token,
                                            {"provider_id": "first-post-id"})
     assert done["status"] == "published"
+    with connect_closing(board="campaign-demo") as conn:
+        card = kanban_db.get_task(conn, first["task_id"])
+        assert card is not None
+        # The publisher ends its card after delivering; one card per profile runs at a time.
+        assert kanban_db.complete_task(conn, card.id, summary="Published.", expected_run_id=card.current_run_id)
     second = publications.approve_publication(home, "demo", second["id"], 1, "operator", schedule_version=1)
     _, second_token = _running_claim(home, second)
     waiting = publications.retry_publication(home, "demo", PUBLISHER, second["id"], 1, second_token,

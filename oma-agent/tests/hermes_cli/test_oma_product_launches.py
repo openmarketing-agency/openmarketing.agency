@@ -7,6 +7,7 @@ import httpx2
 import pytest
 
 from hermes_cli.config import atomic_config_write
+from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import connect_closing
 from hermes_cli.kanban_db_dispatch import dispatch_once
 from hermes_cli.oma_campaigns import (
@@ -61,6 +62,9 @@ def _approve(home, payload):
     approved = publications.approve_publication(home, "demo", saved["id"], 1, "operator",
                                                 schedule_version=saved["schedule_version"])
     with connect_closing(board="campaign-demo") as conn:
+        # The publisher ends each card after its delivery; one card per profile runs at a time.
+        for card in kanban_db.list_tasks(conn, status="running", assignee=PUBLISHER):
+            assert kanban_db.complete_task(conn, card.id, summary="Done.", expected_run_id=card.current_run_id)
         dispatch_once(conn, board="campaign-demo", spawn_fn=lambda *_: None)
         body = conn.execute("SELECT body FROM tasks WHERE id = ?", (approved["task_id"],)).fetchone()[0]
     return saved["id"], body

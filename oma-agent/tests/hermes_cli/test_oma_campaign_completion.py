@@ -72,6 +72,52 @@ def test_worker_completion_dispatches_a_plan_advancing_follow_up(campaign):
         assert {task.id for task in kb.list_tasks(conn)} == {task_id, follow_up.id}
 
 
+@pytest.mark.parametrize("profile", [ORCHESTRATOR, WORKER])
+def test_each_profile_runs_one_card_at_a_time(campaign, profile):
+    assert campaign(["lifecycle", "demo", "resumed"]) == 0
+    other = WORKER if profile == ORCHESTRATOR else ORCHESTRATOR
+    with connect_closing(board=BOARD) as conn:
+        cards = [kb.create_task(conn, title=f"Batch {n}", assignee=profile) for n in (1, 2, 3)]
+        unrelated = kb.create_task(conn, title="Other role's card", assignee=other)
+        spawned = []
+        dispatch_once(conn, board=BOARD, spawn_fn=lambda task, _: spawned.append(task.id))
+        running, = [task_id for task_id in spawned if task_id in cards]
+        assert unrelated in spawned
+        waiting = [kb.get_task(conn, task_id) for task_id in cards if task_id != running]
+        assert [task.status for task in waiting if task] == ["ready", "ready"]
+        assert kb.claim_task(conn, waiting[0].id if waiting[0] else "") is None
+
+        current = kb.get_task(conn, running)
+        assert current is not None
+        assert kb.complete_task(conn, running, summary="Done.", expected_run_id=current.current_run_id)
+        spawned.clear()
+        dispatch_once(conn, board=BOARD, spawn_fn=lambda task, _: spawned.append(task.id))
+        assert len([task_id for task_id in spawned if task_id in cards]) == 1
+
+
+def test_completions_before_the_follow_up_starts_join_it(campaign):
+    assert campaign(["lifecycle", "demo", "resumed"]) == 0
+    with connect_closing(board=BOARD) as conn:
+        first = kb.create_task(conn, title="Write Monday's post", assignee=WORKER)
+        assert kb.complete_task(conn, first, summary="Monday's post is saved.")
+        second = kb.create_task(conn, title="Write Tuesday's post", assignee=WORKER)
+        add_notify_sub(conn, task_id=second, platform="telegram", chat_id="chat", delivery_mode="notify+wake")
+        assert kb.complete_task(conn, second, summary="Tuesday's post is saved.")
+
+        follow_up, = [task for task in kb.list_tasks(conn) if task.id not in {first, second}]
+        assert set(kb.parent_ids(conn, follow_up.id)) == {first, second}
+        assert list_notify_subs(conn, follow_up.id) == []
+        assert any(second in comment.body for comment in kb.list_comments(conn, follow_up.id))
+        context = kb.build_worker_context(conn, follow_up.id)
+        assert "Monday's post is saved." in context and "Tuesday's post is saved." in context
+
+        assert kb.claim_task(conn, follow_up.id, expect_assignee=ORCHESTRATOR) is not None
+        third = kb.create_task(conn, title="Write Wednesday's post", assignee=WORKER)
+        assert kb.complete_task(conn, third, summary="Wednesday's post is saved.")
+        newer, = [task for task in kb.list_tasks(conn) if task.id not in {first, second, third, follow_up.id}]
+        assert kb.parent_ids(conn, newer.id) == [third]
+
+
 def test_follow_up_can_wait_for_human_input_without_holding_independent_work(campaign):
     assert campaign(["lifecycle", "demo", "resumed"]) == 0
     with connect_closing(board=BOARD) as conn:

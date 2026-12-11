@@ -5,6 +5,7 @@ import json
 import pytest
 
 from hermes_cli.config import atomic_config_replace, atomic_config_write
+from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import connect_closing
 from hermes_cli.kanban_db_dispatch import dispatch_once
 from hermes_cli.oma_campaigns import connection_state, directory_ledger, directory_listings, publications
@@ -84,8 +85,11 @@ def _prepare(home, payload=DRAFT):
     approved = publications.approve_publication(home, "demo", publication_id, 1, "operator",
                                                 schedule_version=draft["schedule_version"])
     with connect_closing(board="campaign-demo") as conn:
+        # The publisher ends each card after its delivery; one card per profile runs at a time.
+        for card in kanban_db.list_tasks(conn, status="running", assignee=PUBLISHER):
+            assert kanban_db.complete_task(conn, card.id, summary="Done.", expected_run_id=card.current_run_id)
         result = dispatch_once(conn, board="campaign-demo", spawn_fn=lambda *_: None)
-        assert result.spawned[0][0] == approved["task_id"]
+        assert [task for task, assignee, *_ in result.spawned if assignee == PUBLISHER] == [approved["task_id"]]
     return publication_id
 
 

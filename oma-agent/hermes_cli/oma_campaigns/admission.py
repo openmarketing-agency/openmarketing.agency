@@ -99,3 +99,21 @@ def board_work_paused(conn: sqlite3.Connection, *, task_id: str | None = None,
                             task_id=task_id, publication_task=publication_task, publication_release=publication_release,
                             merge_task=creator is not None and creator[0] == "oma-pull-requests")
     return publication_release
+
+
+def profile_busy(conn: sqlite3.Connection, task_id: str) -> bool:
+    """On a campaign board each profile runs one card at a time: parallel runs of one role plan from the same
+    board snapshot and share its browser session and accounts, so they queue or post the same work twice.
+    The profile's other cards wait in ready until the running one ends."""
+    for _, name, filename in conn.execute("PRAGMA database_list"):
+        if name != "main" or not filename:
+            continue
+        path = Path(filename)
+        if path.parent.parent.name != "boards" or not path.parent.name.startswith("campaign-"):
+            return False
+        return conn.execute(
+            "SELECT 1 FROM tasks t WHERE t.id = ? AND t.assignee IS NOT NULL AND EXISTS ("
+            "SELECT 1 FROM tasks r WHERE r.assignee = t.assignee AND r.status = 'running' AND r.id != t.id)",
+            (task_id,),
+        ).fetchone() is not None
+    return False

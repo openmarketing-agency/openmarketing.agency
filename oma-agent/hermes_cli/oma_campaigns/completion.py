@@ -20,16 +20,40 @@ def queue_completion_follow_up(conn: sqlite3.Connection, task_id: str) -> None:
     if (not task or not task.assignee or task.created_by in _HANDOFF_AUTHORS
             or task.assignee == team.orchestrator or task.assignee not in team.roster):
         return
-    orchestrator = team.orchestrator
 
+    if not _join_waiting_follow_up(conn, task_id, team.orchestrator):
+        _create_follow_up(conn, task_id, team.orchestrator)
+    # Campaigns already running get their plan flow asked for on the next handoff, with no resume needed.
+    queue_flow_card(conn, team.record, team.board)
+
+
+def _join_waiting_follow_up(conn: sqlite3.Connection, task_id: str, orchestrator: str) -> bool:
+    """Add the handoff to a follow-up the orchestrator has not started, so a burst of completions is planned
+    from once instead of each queuing its own planning run. A started or blocked follow-up has already read
+    its handoffs, so the completion gets its own card."""
+    waiting = conn.execute(
+        "SELECT id FROM tasks WHERE assignee = ? AND created_by = ? AND status IN ('todo', 'ready') "
+        "ORDER BY created_at, id LIMIT 1", (orchestrator, _FOLLOW_UP_AUTHOR),
+    ).fetchone()
+    if waiting is None:
+        return False
+    kanban_db.link_tasks(conn, task_id, waiting["id"], inherit_notifications=False)
+    kanban_db.add_comment(
+        conn, waiting["id"], _FOLLOW_UP_AUTHOR,
+        f"{task_id} also finished before this follow-up started. Use its result too.",
+    )
+    return True
+
+
+def _create_follow_up(conn: sqlite3.Connection, task_id: str, orchestrator: str) -> None:
     kanban_db.create_task(
         conn, title=f"Follow up on completed task {task_id}",
         user_summary="Use the completed work to move the campaign forward or ask for a decision it needs.",
-        body=(f"Use the result on {task_id}, the saved campaign goals and plan, and existing work to decide what "
+        body=(f"Use the result on {task_id} and on every other completed task linked to this card, the saved "
+              "campaign goals and plan, and existing work to decide what "
               "is due next. Work is due only when the plan calls for it by today's local date: count what is already "
               "published, scheduled or drafted for the current period against the plan's cadence, and queue nothing "
-              "more for a period whose amount is met. Prepare a later period's work only as far ahead as the plan "
-              "requires and only when no card covers it; a format's sample size or a review threshold does not make "
+              "more for a period whose amount is met. A format's sample size or a review threshold does not make "
               "extra work due. Queue the next bounded work that is not already covered; do not repeat completed work. "
               "Use connected destinations that fit the plan and the user's instructions. If only a human can resolve "
               "a missing prerequisite, keep independent work moving and put the exact human input or access needed "
@@ -75,5 +99,3 @@ def queue_completion_follow_up(conn: sqlite3.Connection, task_id: str) -> None:
         assignee=orchestrator, created_by=_FOLLOW_UP_AUTHOR, workspace_kind="scratch",
         parents=(task_id,), inherit_parent_notifications=False,
     )
-    # Campaigns already running get their plan flow asked for on the next handoff, with no resume needed.
-    queue_flow_card(conn, team.record, team.board)
