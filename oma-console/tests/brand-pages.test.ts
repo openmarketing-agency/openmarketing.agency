@@ -181,7 +181,8 @@ const text = (html: string) => html.replace(/<!-- -->/g, "").replace(/&#x27;|&#3
 test("Brand · Profile shows the brand, who it is for, its links, and who uses it", async (t) => {
   const html = text(await renderBrandRoute(t, "../app/(console)/(workspace)/brand/page", workspace, "/brand"));
   assert.match(html, /<h1>Fernway<\/h1>/);
-  assert.match(html, new RegExp(`<span class="brt hero" data-icon="" aria-hidden="true"><img[^>]*src="/api/workspace/brands/fernway/assets/${"c".repeat(32)}"`));
+  // The letter shows until the icon has loaded in the browser.
+  assert.match(html, new RegExp(`<span class="brt hero" aria-hidden="true">F<img[^>]*src="/api/workspace/brands/fernway/assets/${"c".repeat(32)}"`));
   assert.match(html, /href="https:\/\/www\.fernway\.example\/"[^>]*>fernway\.example<\/a> · the brand behind all 2 campaigns/);
   assert.match(html, /<a[^>]*aria-current="page"[^>]*href="\/brand"|<a[^>]*href="\/brand"[^>]*aria-current="page"/);
   assert.ok(html.includes("Coffee for home brewers."));
@@ -239,7 +240,7 @@ test("the rail's brand button shows the company's icon, or the name's first lett
     return new Response(stream).text();
   }
   const withIcon = await render("/api/workspace/brands/fernway/assets/icon");
-  assert.match(withIcon, /<span class="brt" data-icon="" aria-hidden="true"><img[^>]*src="\/api\/workspace\/brands\/fernway\/assets\/icon"/);
+  assert.match(withIcon, /<span class="brt" aria-hidden="true">F<img[^>]*src="\/api\/workspace\/brands\/fernway\/assets\/icon"/);
   assert.match(await render(), /<span class="brt" aria-hidden="true">F<\/span>/);
 });
 
