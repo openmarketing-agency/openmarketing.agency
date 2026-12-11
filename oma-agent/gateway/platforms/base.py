@@ -435,7 +435,7 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Any, Callable, Awaitable
 
 if (_checkout_root := str(Path(__file__).resolve().parents[2])) not in sys.path:
     sys.path.append(_checkout_root)  # append, never prepend: never shadow same-named installed packages
-from gateway import reply_buttons
+from gateway import draft_pictures, reply_buttons
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.helpers import fence_state_after, reply_file_off, try_reply_file, typing_metadata_for_turn, sender_may_see_activity, typing_pause_key, typing_refresh_wanted
 from gateway.platforms.base_post_delivery import run_post_delivery_callback
@@ -1824,6 +1824,9 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
     # ``hermes gateway migrate`` can tell "URL changes" from "this profile would be skipped" as new
     # HTTP-inbound adapters gain the prefix.
     serves_profile_prefix: bool = False
+    # Shows photos in the chat: a reply that links a draft waiting for approval is followed by the
+    # draft's picture (gateway/draft_pictures.py).
+    sends_draft_pictures: bool = False
     # Back-reference to the running ``GatewayRunner`` (set by gateway/run.py); ``build_source``
     # resolves the inbound profile via ``runner._profile_name_for_source``.
     gateway_runner = None  # type: ignore[assignment]
@@ -4192,7 +4195,8 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         self, event: MessageEvent, session_key: str, text_content: str, metadata: dict[str, Any],
         is_ephemeral_response: bool, ephemeral_ttl: int, record_delivery: Callable,
         buttons: Sequence[str] = ()) -> None:
-        """Normal-lane final: the ledger bracket, its reply buttons, and the message-id owner's ephemeral delete."""
+        """Normal-lane final: the ledger bracket, its reply buttons and draft pictures, and the message-id owner's
+        ephemeral delete."""
         result, delivery_adapter = await self.send_final_ledgered(
             event, session_key, text_content, metadata,
             reply_to=_reply_anchor_for_event(event), is_ephemeral_response=is_ephemeral_response)
@@ -4203,6 +4207,13 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                 await attach(event.source.chat_id, result, list(buttons))
             except Exception:
                 logger.warning("[%s] Could not add reply buttons for %s", self.name, event.source.chat_id, exc_info=True)
+        if getattr(delivery_adapter, "sends_draft_pictures", False) and getattr(result, "success", False) \
+                and draft_pictures.linked(text_content):
+            # Drawing an email takes a few seconds: the turn finishes without waiting for its picture.
+            task = asyncio.create_task(draft_pictures.send_after_reply(
+                delivery_adapter, event.source.chat_id, text_content, metadata))
+            delivery_adapter._background_tasks.add(task)
+            task.add_done_callback(delivery_adapter._background_tasks.discard)
         if ephemeral_ttl and ephemeral_ttl > 0 and result.success and result.message_id:
             delivery_adapter._schedule_ephemeral_delete(event.source.chat_id, result.message_id, ephemeral_ttl)
 

@@ -13,7 +13,8 @@ PLATFORM_HINT = (
     "(non-Opus transcodes automatically); without it, .mp3/.m4a arrive as audio files, other formats as documents. "
     "To offer next steps, end a message with one line such as [[buttons: ✅ Approve #8 | 👀 Review #8]]: up to four "
     "short labels, each led by an emoji. They show as buttons under the message, and a tap sends you its label as "
-    "the person's next message, however much later they tap."
+    "the person's next message, however much later they tap. Link each draft that waits for approval to its "
+    "approval page: its picture then follows your message on its own, so don't attach one."
 )
 
 # Appended only when the session's toolset has ``clarify`` (cron and clarify-disabled profiles do not).

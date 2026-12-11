@@ -259,7 +259,7 @@
   "telegram.claude": {
     "prompt_tokens": {
       "context": 0,
-      "stable": 1835,
+      "stable": 1869,
       "volatile": 826
     },
     "tool_tokens": 9559,
