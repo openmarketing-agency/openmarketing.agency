@@ -62,6 +62,39 @@ jobs:
       - run: python3 -B -m unittest discover -s tests/runtime -p test_dev_foreground.py
       - run: bash oma/build.sh check v$(bun -p 'Bun.YAML.parse(await Bun.file("oma/versions.yaml").text()).version')
 
+  agent-channels:
+    # OMA alerts on every supported chat platform: each platform's real adapter with a faked network client.
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: oma-agent
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # 8.2.0
+        with:
+          version: "0.12.13"
+          enable-cache: true
+          cache-dependency-glob: |
+            oma-agent/pyproject.toml
+            oma-agent/uv.lock
+      - run: uv python install 3.14
+      - run: uv sync --locked --python 3.14 --extra messaging --extra google-chat --group dev --group test
+      - name: OMA alert and channel tests
+        env:
+          HERMES_PYTHON: .venv/bin/python
+        run: >-
+          scripts/run_tests.sh
+          tests/plugins/platforms/test_oma_alert_channels.py
+          tests/plugins/platforms/test_discord_oma_alert.py
+          tests/gateway/test_oma_notifications.py
+          tests/hermes_cli/test_oma_channels.py
+          tests/hermes_cli/test_oma_maintenance.py
+          tests/hermes_cli/test_kanban_block_kinds.py
+
   native-artifacts:
     # Manual native packaging and lifecycle validation; temporarily Linux amd64 only.
     if: github.event_name == 'workflow_dispatch' && inputs.validate_native_artifacts && github.repository == 'openmarketing-agency/openmarketing.agency' && github.ref_type == 'branch'

@@ -544,7 +544,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             reject_log="[whatsapp_cloud] OMA alert rejected (status=%d): %s",
         )
 
-    async def _handle_oma_alert_tap(self, to: str, inner: dict[str, Any], parts: list) -> bool:
+    async def _handle_oma_alert_tap(self, to: str, inner: dict[str, Any], parts: list, name: str = "") -> bool:
         from gateway.oma_alert_actions import act, comment_prompt, parse_callback
         parsed = parse_callback(":".join(parts))
         if parsed is None:
@@ -554,7 +554,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             prompt = await comment_prompt("whatsapp_cloud", to, code)
             text = "Reply to the alert message with your text." if prompt.ok else prompt.message
         else:
-            text = (await act("whatsapp_cloud", to, to, action, code)).message
+            text = (await act("whatsapp_cloud", to, name or to, action, code)).message
         await self._reply_best_effort(to, text, "[whatsapp_cloud] OMA alert reply failed")
         return True
 
@@ -899,7 +899,8 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         # Unknown prefix (maybe a plugin-defined adapter's) — text dispatch is the safe default.
         if handler is None or len(parts) != 3:
             return False
-        return await handler(self, str(raw_message.get("from") or ""), inner, parts)
+        # ``name`` is the sender's WhatsApp profile name, for results that say who acted.
+        return await handler(self, str(raw_message.get("from") or ""), inner, parts, contacts_by_waid.get(sender_id, ""))
 
     async def _reply_best_effort(self, to: str, text: str, fail_log: str) -> None:
         try:
@@ -928,7 +929,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             await self._reply_best_effort(to, refusal_text(requester), "[whatsapp_cloud] prompt refusal reply failed")
         return bool(requester)
 
-    async def _handle_clarify_tap(self, to: str, inner: dict[str, Any], parts: list) -> bool:
+    async def _handle_clarify_tap(self, to: str, inner: dict[str, Any], parts: list, name: str = "") -> bool:
         _, clarify_id, choice = parts
         from gateway.approval_actor import clarify_refusal
         if await self._refused_tap(to, clarify_refusal(clarify_id, to, extra=self.config.extra)):
@@ -973,7 +974,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             return False
         return True
 
-    async def _handle_approval_tap(self, to: str, inner: dict[str, Any], parts: list) -> bool:
+    async def _handle_approval_tap(self, to: str, inner: dict[str, Any], parts: list, name: str = "") -> bool:
         _, approval_id, choice = parts
         from gateway.approval_actor import approval_refusal
         if await self._refused_tap(to, approval_refusal(self._exec_approval_state.get(approval_id) or "", to, extra=self.config.extra,
@@ -1002,7 +1003,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         await self._reply_best_effort(to, confirm_text, "[whatsapp_cloud] approval confirm failed")
         return True
 
-    async def _handle_slash_confirm_tap(self, to: str, inner: dict[str, Any], parts: list) -> bool:
+    async def _handle_slash_confirm_tap(self, to: str, inner: dict[str, Any], parts: list, name: str = "") -> bool:
         _, choice, confirm_id = parts
         from gateway.approval_actor import slash_confirm_refusal
         if await self._refused_tap(to, slash_confirm_refusal(self._slash_confirm_state.get(confirm_id) or "", confirm_id, to,

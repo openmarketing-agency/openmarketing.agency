@@ -46,6 +46,11 @@ _RECOVERY_SCOPE = "Run recovery from the local terminal of the active managed Ma
 _LEGACY_ASSESSMENT_SUFFIX = "This snapshot alone does not authorize remediation. Do not copy raw logs."
 
 
+# The Nth block of the same kind (a Maintenance retry that blocked again) goes to the operator:
+# another "Retry Maintenance" would only repeat the same failure.
+HANDOFF_AFTER_BLOCKS = 2
+
+
 class MaintenanceError(ValueError):
     """Refuse without acknowledging the host outbox entry."""
 
@@ -292,7 +297,11 @@ def blocked_incident_task_ids(conn: sqlite3.Connection) -> set[str]:
 
 
 def read_open_incident_alerts() -> tuple[IncidentAlert, ...]:
-    """Read open incidents blocked by Maintenance or escalated to triage after a block loop."""
+    """Read open incidents blocked by Maintenance, handing one to the operator once a retry blocked again.
+
+    Kanban keeps a re-blocked task ``blocked`` and counts the repeat on the ``blocked`` event; boards
+    from before that change escalated it to ``triage`` with a ``block_loop_detected`` event instead.
+    """
     if (path := incident_alert_board_path()) is None:
         return ()
     with closing(connect_tracked(path.as_uri() + "?mode=ro", uri=True, timeout=0.25, tracking_path=path)) as conn:
@@ -301,7 +310,9 @@ def read_open_incident_alerts() -> tuple[IncidentAlert, ...]:
         # The host projection body starts with validated tokens from Incident.body().
         # Read just that header for compatibility with existing boards, never task text or logs.
         rows = conn.execute("""
-            SELECT i.incident_id, substr(i.body, 1, 320), e.id, e.kind
+            SELECT i.incident_id, substr(i.body, 1, 320), e.id, e.kind,
+                   CASE WHEN e.kind = 'blocked' AND json_valid(e.payload)
+                        THEN json_extract(e.payload, '$.recurrences') END
             FROM oma_incidents AS i JOIN tasks AS t ON t.id = i.task_id
             JOIN task_events AS e ON e.id = (
                 SELECT id FROM task_events WHERE task_id = t.id
@@ -313,12 +324,13 @@ def read_open_incident_alerts() -> tuple[IncidentAlert, ...]:
             ORDER BY i.last_seen, i.incident_id
         """, (OWNER,))
         alerts = []
-        for incident_id, header, event_id, event_kind in rows:
+        for incident_id, header, event_id, event_kind, recurrences in rows:
             match = _INCIDENT_HEADER.match(header) if isinstance(header, str) else None
             if (match and match["state"] == "open" and _token(incident_id, _UUID)
                     and match["id"] == incident_id and match["reason"] in _REASONS):
+                repeated = type(recurrences) is int and recurrences >= HANDOFF_AFTER_BLOCKS
                 alerts.append(IncidentAlert(incident_id, match["target"], match["reason"], event_id,
-                                            operator_handoff=event_kind == "block_loop_detected"))
+                                            operator_handoff=event_kind == "block_loop_detected" or repeated))
         return tuple(alerts)
 
 
