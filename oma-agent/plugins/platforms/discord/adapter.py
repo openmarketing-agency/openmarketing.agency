@@ -1181,11 +1181,12 @@ from plugins.platforms.discord.adapter_voice_info import DiscordVoiceInfoMixin
 from plugins.platforms.discord.adapter_reactions import DiscordReactionsMixin
 from plugins.platforms.discord.adapter_vault_code import DiscordVaultCodeMixin, build_vault_code_view
 from plugins.platforms.discord.adapter_oma_alert import DiscordOmaAlertMixin
+from plugins.platforms.discord.adapter_reply_buttons import DiscordReplyButtonsMixin
 
 
 class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuthorizationMixin, DiscordMediaMixin, DiscordThreadTitlesMixin, DiscordVoiceInfoMixin,
                      DiscordSlashAuthMixin, DiscordReactionsMixin, DiscordVaultCodeMixin, DiscordOmaAlertMixin,
-                     BasePlatformAdapter):
+                     DiscordReplyButtonsMixin, BasePlatformAdapter):
     """Discord bot adapter: guild/DM messages, threads, slash commands, button approvals, reactions."""
     sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
 
@@ -1459,6 +1460,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                 **proxy_kwargs_for_bot(proxy_url),
             )
             self._register_oma_alert_items(self._client)
+            self._register_reply_button_items(self._client)
             # Fresh connection, fresh dispatch-side silence window: the previous client's last
             # DISPATCH stamp must not leak into this connection's liveness samples (#109521).
             # READY itself is a DISPATCH event, so a healthy connection stamps almost immediately.
