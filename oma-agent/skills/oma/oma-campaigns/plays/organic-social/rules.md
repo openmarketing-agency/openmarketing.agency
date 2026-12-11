@@ -14,7 +14,8 @@ Each account has one clear job, such as dated facts on X, saveable carousels on 
 These four jobs are the campaign's schedule. Don't add faster checks; an hourly reply desk is quick enough for organic social and stays inside platform rate limits.
 
 ## Craft
-- One job per platform, and a format that platform rewards: threads and one-chart posts on X, carousels and Reels on Instagram, short conversational posts on Threads, plain answers on Reddit.
+- One job per platform, and a mix of the formats that platform rewards: threads and one-chart posts on X, Reels, carousels and single images on Instagram (about one post in three a Reel), short conversational posts on Threads, plain answers on Reddit. The designer makes each Reel itself ([Reels and short video](../../references/social-publishing.md#reels-and-short-video)).
+- Every post gets its own new image or video; AI-made media posts like any other ([social-publishing.md](../../references/social-publishing.md#one-asset-one-post)).
 - Lead with the point in the first line. Use the brand's own facts, dates, numbers and examples, with a source for each figure.
 - Adapt, don't copy: one idea can feed several platforms, but each post is written for its platform.
 - Replies are short: answer in the first sentence, 2 to 4 sentences, no sign-off. Price, order and complaint questions get a short public reply that invites a private message.

@@ -41,6 +41,8 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 
 **OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
+**OMA media:** In an OMA campaign the role that makes the media also assembles it: generate the shots with the connected video tool, or design frames, then cut, caption and export the finished 9:16 MP4 with `ffmpeg` in `terminal` and publish it as a campaign preview (`references/social-publishing.md` in `oma-campaigns`, Reels and short video). Wherever this skill says the human stitches, edits or assembles, that role does it; AI-made media never waits on a person. Where the rest of this skill disagrees, this paragraph wins.
+
 
 Load the brand profile and the voice. Voice carries into the spoken script, on-screen text, and
 caption. Carry guardrails and compliance rules.

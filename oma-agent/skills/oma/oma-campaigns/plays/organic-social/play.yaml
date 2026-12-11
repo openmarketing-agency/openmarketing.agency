@@ -30,7 +30,7 @@ requires:
 
 roster:
   - role: orchestrator
-    does: Gives each platform one job and format, plans the week's posts from first-hand material, reads what worked, and moves effort to the platforms and formats that earn replies and visits.
+    does: Gives each platform one job and a mix of the formats it rewards (Reels as well as carousels and single images on Instagram), plans the week's posts from first-hand material, reads what worked, and moves effort to the platforms and formats that earn replies and visits.
     per_run: The next week's post plan per platform with topic, format, media owner and go-live time, plus a review note on replies, profile visits and referral visits per platform.
     toolsets: [file, web, skills, memory, session_search, kanban, integrations]
     reads: [instagram, x, reddit, analytics]
@@ -50,11 +50,11 @@ roster:
     untrusted_input: true
     skills: [x-growth, thread-writer, text-post-and-microblog, threads-post, caption-writer, hook-writer, reply-and-comment-writer, reddit-marketing, profile-optimization, humanizer]
   - role: designer
-    does: Makes the images, carousels and short videos the posts need, in the brand's design, and publishes them as campaign previews for the posts to use.
-    per_run: Each assigned image, carousel or video published as a campaign preview, with alt text and the preview name, version and file for the writer.
-    toolsets: [file, web, skills, memory, kanban]
+    does: Makes the images, carousels and Reels the posts need, in the brand's design, with the connected image and video tools and ffmpeg, and publishes them as campaign previews for the posts to use.
+    per_run: Each assigned image, carousel or Reel (a finished 9:16 MP4 with its cover) published as a campaign preview, with alt text and the preview name, version and file for the writer.
+    toolsets: [file, terminal, web, skills, memory, kanban, integrations]
     untrusted_input: false
-    skills: [carousel-writer, quote-cards-and-text-graphics, infographic-and-data-viz, design-and-templates, platform-specs-and-validation]
+    skills: [carousel-writer, quote-cards-and-text-graphics, infographic-and-data-viz, design-and-templates, reels-script, ai-video, platform-specs-and-validation]
   - role: publisher
     does: Delivers approved publications through the connected accounts, uploads preview media at delivery, records live URLs, and waits out or reports platform refusals by their kind.
     per_run: Every assigned publication delivered with its URL recorded, or finished with its refusal kind and next step.
@@ -62,7 +62,7 @@ roster:
     reads: [instagram, x, reddit]
     writes: [instagram, x, threads, reddit]
     untrusted_input: true
-    skills: [scheduling-and-queue, platform-specs-and-validation]
+    skills: [scheduling-and-queue, instagram-reels-publishing, platform-specs-and-validation]
 
 deliverables:
   - {id: profile-kit, what: "Bio, name, link, avatar and banner per platform, applied where the API allows and handed over as one to-do where it doesn't", cadence: once, owner: social-writer, approval: per_item}
@@ -122,9 +122,9 @@ slots:
   - {id: conversion, required: true, source: playbook, ask: "What followers should do next, such as start a trial."}
 
 kickoff:
-  - {owner: orchestrator, task: "Give each connected platform one job and format, and plan the first week's posts."}
+  - {owner: orchestrator, task: "Give each connected platform one job and its mix of formats, and plan the first week's posts, Reels included."}
   - {owner: social-writer, task: "Write the profile kit and the first three posts per platform."}
-  - {owner: designer, task: "Make the avatar, banner and the first week's post media as previews."}
+  - {owner: designer, task: "Make the profile kit's avatar and banner and the first week's post media, a Reel among them, as previews."}
   - {owner: scout, task: "Map the communities and searches where the audience asks, with each venue's rules."}
 
 plan:

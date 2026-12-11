@@ -50,6 +50,17 @@ After claiming, the publisher runs `hermes --run-module hermes_cli.oma_campaigns
 
 If the command fails because Composio isn't connected, finish with `error` and `next_step: revise` so the campaign gives the media a public https `url`.
 
+### Reels and short video
+
+Instagram, Facebook, TikTok, YouTube Shorts and Threads reward short vertical video, so a social plan mixes it in: on Instagram, about one post in three is a Reel alongside carousels and single images. A campaign never runs on one format just because stills are easier to make. The designer (or whichever role makes the media) makes the Reel itself; no person films, edits or assembles it.
+
+1. **Script it:** a hook in the first second, 3 to 6 beats of on-screen text that carry the point without sound, and the caption. 7 to 30 seconds.
+2. **Make the shots:** with the connected video tool when there is one (Higgsfield, HeyGen, Runway, Luma and the like through `COMPOSIO_SEARCH_TOOLS`: text to video, or animating a designed still), from verified product recordings or screenshots, or from frames you design yourself, one per beat.
+3. **Assemble the MP4** with `ffmpeg` in `terminal`: 1080 × 1920 (9:16), H.264 video with `yuv420p`, 30 fps, `+faststart`, AAC audio the brand owns or licenses or no audio track at all, on-screen text burned in, and a short motion (a slow zoom or pan, or a cut per beat) so stills don't sit frozen. Keep the file under 10 MB, about 30 seconds at 2.5 Mbit/s, so it fits a campaign preview. Check it with `ffprobe` before publishing.
+4. **Publish it** as a campaign preview with a cover frame (`cover.jpg`) beside it, and save the post with one `video` media item pointing at the MP4. On Instagram the publisher posts a single video as a Reel (`media_type` `REELS`), passing the preview's `url` as `video_url` or its `file` as `video_file`.
+
+The same rules as for stills apply: [AI-made media](#ai-made-images-and-video) posts like any other, and [each video goes out once](#one-asset-one-post).
+
 ### AI-made images and video
 
 Images, carousels, Reels and clips made with an image or video tool are ordinary campaign media: make them, save the post and let Approvals and the publisher send it like any other. Being AI-made is never a reason to hold, skip or block a post, to raise a Blocked card, or to ask a person to label, check or upload it.

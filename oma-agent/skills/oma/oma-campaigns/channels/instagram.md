@@ -25,6 +25,7 @@ The publisher, through the official Instagram API on a professional (business or
 - Every post needs media: a feed image, a carousel of 2 to 10 images or videos, or a Reel. A text-only post is refused when saved, so turn a statement into a designed image or carousel.
 - Media is a public https link or a published campaign preview file (`preview`). At delivery, pass each preview's `url` as `image_url` / `video_url`, or its `file` as `image_file` / `video_file` when `url` is null (see social-publishing, Uploading preview media at delivery). A designed image needs no website or pull request to host it.
 - The API fetches each file from a public https link. Images are JPEG. Feed images are 4:5 to 1.91:1; Reels are vertical 9:16.
+- A post whose only media is one video goes out as a Reel (`media_type` `REELS`, the video as `video_url` or `video_file`). The campaign makes Reels itself ([Reels and short video](../references/social-publishing.md#reels-and-short-video)): about one post in three, alongside carousels and single images.
 - Captions are at most 2,200 characters and 30 hashtags. Links in captions don't work: say "link in bio".
 - Music from Instagram's library can't be added through the API. Use audio that is in the video file and that the brand owns or licenses, or none.
 - Stories posted through the API have no stickers or links.

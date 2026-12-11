@@ -66,6 +66,7 @@ def test_worker_completion_dispatches_a_plan_advancing_follow_up(campaign):
         assert "never a reason to skip a directory or board" in context and "one more round" in context
         assert "humanizer pass" in context and "person step as a to-do" in context
         assert "because its media is AI-made" in context and "never reuse media" in context
+        assert "queue Reels" in context and "names only carousels" in context
         assert kb.complete_task(conn, follow_up.id, summary="No work is due.", expected_run_id=claimed.current_run_id)
         assert {task.id for task in kb.list_tasks(conn)} == {task_id, follow_up.id}
 
