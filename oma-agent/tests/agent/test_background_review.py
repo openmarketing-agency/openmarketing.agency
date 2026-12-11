@@ -837,6 +837,33 @@ def _skill_patch_review():
 
 
 
+def test_a_review_the_person_asked_for_reports_where_review_lines_are_off(monkeypatch):
+    """OMA's chat apps leave the automatic review's line out, but /refine still says what it did."""
+
+    class FakeReviewAgent:
+        def __init__(self, **kwargs):
+            self._session_messages = []
+
+        def run_conversation(self, **kwargs):
+            self._session_messages = _memory_add_review()
+
+        def release_clients(self):
+            pass
+
+    monkeypatch.setattr(run_agent_module, "AIAgent", FakeReviewAgent)
+    monkeypatch.setattr(run_agent_module.threading, "Thread", ImmediateThread)
+    reported = []
+    agent = _bare_agent()
+    agent.memory_notifications = "off"
+    agent.background_review_callback = reported.append
+
+    AIAgent._spawn_background_review(agent, messages_snapshot=[{"role": "user", "content": "hi"}], review_memory=True)
+    assert reported == []
+    AIAgent._spawn_background_review(agent, messages_snapshot=[{"role": "user", "content": "hi"}], review_memory=True,
+                                     explicit=True)
+    assert len(reported) == 1 and "Memory" in reported[0]
+
+
 def test_skill_patch_off_silent_verbose_shows_diff():
     assert (
         summarize_background_review_actions(

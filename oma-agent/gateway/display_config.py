@@ -35,6 +35,9 @@ _GLOBAL_DEFAULTS: dict[str, Any] = {
     # Working-state text on text-rendering indicators (Slack assistant status): "full"/true = verb +
     # argument preview, "verb" = verb only (keeps paths out of shared channels), "off"/false = static.
     "live_status": "full",
+    # The background review's "💾 Memory updated" line: "off" | "on" | "verbose" (content preview).
+    # OMA: a chat app shows the reply, not the agent's upkeep; the Console and the terminal keep it.
+    "memory_notifications": "off",
 }
 
 # Tiers: HIGH = editing, personal/team use; MEDIUM = editing but customer-facing;
@@ -55,7 +58,8 @@ _TIER_MINIMAL = {**_TIER_LOW, "tool_preview_length": 0}
 # on its ``PlatformEntry``; _platform_defaults() reads it from the registry.
 _PLATFORM_DEFAULTS: dict[str, dict[str, Any]] = {
     "webhook": _TIER_MINIMAL,
-    "api_server": {**_TIER_HIGH, "tool_preview_length": 0},
+    "api_server": {**_TIER_HIGH, "tool_preview_length": 0, "memory_notifications": "on"},
+    "local": {"memory_notifications": "on"},  # the TUI and Desktop through the gateway
 }
 
 _TIERS = {"high": _TIER_HIGH, "medium": _TIER_MEDIUM, "low": _TIER_LOW, "minimal": _TIER_MINIMAL}
@@ -212,6 +216,7 @@ _NORMALISERS: dict[str, Any] = {
     "tool_progress_grouping": _norm_choice(("accumulate", "separate")),
     "reasoning_style": _norm_choice(("code", "blockquote", "subtext")),
     "tool_preview_length": _norm_int,
+    "memory_notifications": _norm_tristate("on", "off", {"off", "on", "verbose"}),
 }
 
 

@@ -15,7 +15,7 @@ import pytest
 from gateway.run_turn_runner import TurnRunner
 
 
-def _wire(user_config, **runner_attrs):
+def _wire(user_config, *, platform="telegram", **runner_attrs):
     """Run `_wire_turn_agent_callbacks` over minimal fakes; return the agent."""
     agent = types.SimpleNamespace()
     ctx = types.SimpleNamespace(
@@ -33,7 +33,7 @@ def _wire(user_config, **runner_attrs):
         _status_adapter=None,
         session_key="",
         user_config=user_config,
-        source=types.SimpleNamespace(platform="telegram"),
+        source=types.SimpleNamespace(platform=platform),
         mute_notification_reply=False,
         _thinking_enabled=False,
         agent_holder=[None],
@@ -61,14 +61,22 @@ def _wire(user_config, **runner_attrs):
 
 
 @pytest.mark.parametrize("user_config", [{"display": None}, {}])
-def test_null_or_missing_display_falls_back_to_on(user_config):
-    agent = _wire(user_config)
-    assert agent.memory_notifications == "on"
+def test_null_or_missing_display_uses_the_platform_default(user_config):
+    """A chat app leaves the review's upkeep line out; the Console and the terminal keep it."""
+    assert _wire(user_config).memory_notifications == "off"
+    assert _wire(user_config, platform="api_server").memory_notifications == "on"
+    assert _wire(user_config, platform="local").memory_notifications == "on"
 
 
 def test_memory_notifications_setting_still_applies():
     agent = _wire({"display": {"memory_notifications": "verbose"}})
     assert agent.memory_notifications == "verbose"
+
+
+def test_memory_notifications_can_be_set_for_one_platform():
+    config = {"display": {"memory_notifications": "off", "platforms": {"telegram": {"memory_notifications": True}}}}
+    assert _wire(config).memory_notifications == "on"
+    assert _wire(config, platform="discord").memory_notifications == "off"
 
 
 def test_owner_surface_is_recorded_apart_from_the_daybreak_switch():
