@@ -8,7 +8,7 @@ import { toString } from "mdast-util-to-string";
 
 import { platformName } from "@/lib/onboarding-findings";
 import { parseWorkspaceDocument } from "@/lib/workspace-document";
-import type { AgentWorkspace, SavedBrand, SavedCampaign } from "@/lib/server/agent-workspace";
+import type { AgentWorkspace, BrandAsset, SavedBrand, SavedCampaign } from "@/lib/server/agent-workspace";
 
 /** The brand every campaign shares, its playbook, and the campaigns that follow that playbook. */
 export function brandRecords(workspace: AgentWorkspace) {
@@ -32,11 +32,36 @@ export function brandWebsite(brand: SavedBrand) {
   return url && { href: url.href, host: hostOf(url) };
 }
 
+const pictureTypes = /^image\/(?:png|jpeg|gif|webp|avif|svg\+xml)$/;
+
+/** How well a saved picture serves as the company's icon: lower is better, undefined is not an icon. */
+function iconRank({ category, label, file }: BrandAsset) {
+  const name = (label || file.split("/").at(-1) || "").toLowerCase();
+  if (category === "icons") return /app[-_ ]?icon|apple[-_ ]?touch|touch[-_ ]?icon/.test(name) ? 0 : /favicon/.test(name) ? 2 : 1;
+  // A white mark is drawn for dark backgrounds; on the white tile it can't be seen.
+  if (category === "logos" && /(?:^|[-_ ])(?:mark|icon|symbol|glyph)(?:$|[-_ .])/.test(name) && !/white|wordmark/.test(name)) return 3;
+}
+
+/**
+ * The company's icon, for the brand's tile: its app icon first, then its other icons and favicon, then a logo mark.
+ * Undefined when the brand has none, and the tile shows the name's first letter.
+ */
+export function brandIcon(brand: SavedBrand) {
+  let best: { asset: BrandAsset; rank: number } | undefined;
+  for (const asset of brand.assetFiles ?? []) {
+    const rank = pictureTypes.test(asset.mediaType) ? iconRank(asset) : undefined;
+    if (rank !== undefined && (!best || rank < best.rank)) best = { asset, rank };
+  }
+  if (best) return `/api/workspace/brands/${brand.id}/assets/${best.asset.id}`;
+  // Brands saved before asset files name their mark among their logos.
+  if (/\.(?:png|jpe?g|webp|gif)$/i.test(brand.logos.mark ?? "")) return `/api/workspace/brands/${brand.id}/logos/mark`;
+}
+
 /** What the rail's brand button needs. */
 export function brandSummary(workspace: AgentWorkspace) {
   const { brand, campaigns } = brandRecords(workspace);
   if (!brand) return;
-  return { name: brand.name, host: brandWebsite(brand)?.host, campaigns: campaigns.length };
+  return { name: brand.name, host: brandWebsite(brand)?.host, icon: brandIcon(brand), campaigns: campaigns.length };
 }
 
 export type BrandLink = { label: string; href: string; detail: string };

@@ -8,11 +8,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BookOpen, ChevronsUpDown, Image as ImageIcon, UserRound, X } from "lucide-react";
 
+import { BrandTile } from "@/components/brand-tile";
 import { RailNavigate } from "@/components/rail-navigate";
-import { brandInitial, campaignCount } from "@/lib/brand-words";
+import { campaignCount } from "@/lib/brand-words";
 import "./brand-switcher.css";
 
-export type BrandSummary = { name: string; host?: string; campaigns: number };
+export type BrandSummary = { name: string; host?: string; icon?: string; campaigns: number };
 
 const pages = [
   { href: "/brand", label: "Brand profile", detail: "What you sell, who it’s for, links", Icon: UserRound },
@@ -20,7 +21,7 @@ const pages = [
   { href: "/brand/assets", label: "Assets", detail: "Logos, colours, images, your files", Icon: ImageIcon },
 ] as const;
 
-export function BrandSwitcher({ name, host, campaigns }: BrandSummary) {
+export function BrandSwitcher({ name, host, icon, campaigns }: BrandSummary) {
   const pathname = usePathname();
   const railNavigate = useContext(RailNavigate);
   const menuId = useId();
@@ -66,11 +67,10 @@ export function BrandSwitcher({ name, host, campaigns }: BrandSummary) {
     };
   }, [shown]);
 
-  const initial = brandInitial(name);
   const panel = shown && (
     <div ref={menu} id={menuId} className="brm" data-inline={shown.inline || undefined} style={shown.at} role="group" aria-label={`${name} brand`}>
       <div className="brm-h">
-        <span className="brt big" aria-hidden="true">{initial}</span>
+        <BrandTile name={name} icon={icon} size="big" />
         <div>
           <strong>{name}</strong>
           <small>{host ? `${host} · ` : ""}{campaignCount(campaigns)}</small>
@@ -93,7 +93,7 @@ export function BrandSwitcher({ name, host, campaigns }: BrandSummary) {
     <>
       <button ref={button} type="button" className="brsw" aria-expanded={Boolean(shown)} aria-controls={shown ? menuId : undefined}
         aria-label={`Brand: ${name}. Open the brand’s pages`} onClick={toggle}>
-        <span className="brt" aria-hidden="true">{initial}</span>
+        <BrandTile name={name} icon={icon} />
         <span className="rail-label brn"><strong>{name}</strong>{host && <small>{host}</small>}</span>
         <ChevronsUpDown className="rail-label brc" size={16} strokeWidth={2.4} aria-hidden="true" />
       </button>

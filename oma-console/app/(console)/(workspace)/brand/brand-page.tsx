@@ -4,10 +4,11 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { BookOpen, Image as ImageIcon, Pencil, UserRound } from "lucide-react";
 
+import { BrandTile } from "@/components/brand-tile";
 import { CrewAvatar, Cushion } from "@/components/design-system";
 import { campaignLifecycleLabel } from "@/components/workspace-records";
-import { brandRecords, brandWebsite } from "@/lib/brand-profile";
-import { brandInitial, followingCampaigns } from "@/lib/brand-words";
+import { brandIcon, brandRecords, brandWebsite } from "@/lib/brand-profile";
+import { followingCampaigns } from "@/lib/brand-words";
 import { campaignPath } from "@/lib/console-links";
 import { requireUser } from "@/lib/dal";
 import { loadAgentWorkspace, type SavedBrand, type SavedCampaign } from "@/lib/server/agent-workspace";
@@ -36,7 +37,7 @@ export function BrandFrame({ tab, brand, campaigns, children }: {
   return (
     <div className="bp">
       <header className="bp-h">
-        <span className="brt hero" aria-hidden="true">{brandInitial(brand.name)}</span>
+        <BrandTile name={brand.name} icon={brandIcon(brand)} size="hero" />
         <div>
           <h1>{brand.name}</h1>
           <p>
