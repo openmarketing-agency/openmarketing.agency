@@ -5,7 +5,7 @@ import { z } from "zod";
 import { appConfig, appConfigChange, appDomainChange, appDomains, appId, appInventory, appOperation, appResourceId, campaignId, CAMOFOX_MANAGEMENT_GUIDANCE, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, hostPlanRequest, wordpressBrandApplied, wordpressBrandApply, wordpressBrandPreview } from "../apps";
 import { workspaceRequest, WorkspaceRequestError } from "./agent-workspace";
 import { ApiError } from "./common/api-error";
-import { json, readJson, sameOriginPost } from "./http";
+import { json, keepAliveJson, readJson, sameOriginPost } from "./http";
 
 const CONFIG_ERROR = "Local apps are unavailable. Ask your operator to check the host app manager connection (OMA_APP_MANAGER_URL and OMA_APP_MANAGER_API_KEY_FILE).";
 const PLAN_ERROR = "This app plan is invalid or expired. Preview the change again.";
@@ -351,6 +351,9 @@ export async function consoleDomainResponse(request: Request, session: () => Pro
 /** The workspace brand, previewed or applied to the OMA-managed WordPress site by oma-agent. */
 async function wordpressBrand(request: Request) {
   const path = "/workspace/apps/wordpress/brand";
+  const failure = (error: unknown) => error instanceof WorkspaceRequestError
+    ? json({ error: error.message }, [404, 409, 422, 429].includes(error.status) ? error.status : 503)
+    : appsFailure(error);
   try {
     if (request.method !== "POST") {
       const preview = wordpressBrandPreview.safeParse(await workspaceRequest(path));
@@ -361,14 +364,37 @@ async function wordpressBrand(request: Request) {
     }
     const change = wordpressBrandApply.safeParse(await readJson(request, 1024));
     if (!change.success) return json({ error: "Choose the WordPress deployment to update." }, 422);
-    const applied = wordpressBrandApplied.safeParse(await workspaceRequest(path, change.data, "POST"));
-    return applied.success ? json(applied.data) : json({ error: "The agent workspace returned an invalid result." }, 503);
+    // Rebuilding the theme can take minutes; keep the response alive through proxies.
+    return keepAliveJson(async () => {
+      try {
+        const applied = wordpressBrandApplied.safeParse(await workspaceRequest(path, change.data, "POST"));
+        return applied.success ? json(applied.data) : json({ error: "The agent workspace returned an invalid result." }, 503);
+      } catch (error) {
+        return failure(error);
+      }
+    }, APPS_FAILURE);
   } catch (error) {
-    if (error instanceof WorkspaceRequestError) {
-      return json({ error: error.message }, [404, 409, 422, 429].includes(error.status) ? error.status : 503);
-    }
+    if (error instanceof WorkspaceRequestError) return failure(error);
     throw error;
   }
+}
+
+const APPS_FAILURE = "Couldn’t manage local apps. Try again or contact your operator.";
+
+function appsFailure(error: unknown) {
+  if (error instanceof ApiError) return json({ error: error.detail }, error.status);
+  return json({ error: APPS_FAILURE }, 503);
+}
+
+/** A host change that may take minutes: the same JSON answer, kept alive through proxies while it runs. */
+function slowManagerChange(work: () => Promise<unknown>) {
+  return keepAliveJson(async () => {
+    try {
+      return json(await work());
+    } catch (error) {
+      return appsFailure(error);
+    }
+  }, APPS_FAILURE);
 }
 
 export async function appsResponse(request: Request, path: string[], session: () => Promise<{ id: string } | null>) {
@@ -390,7 +416,7 @@ export async function appsResponse(request: Request, path: string[], session: ()
       const change = appConfigChange.safeParse(await readJson(request, 32 * 1024));
       if (!change.success) return json({ error: "Check the settings: each value must be at most 512 characters, on one line." }, 422);
       // The host signs in to the app, saves the settings and reads them back; allow it to finish.
-      return json(await managerRequest(await appManager(), configPath, appConfig, change.data, {
+      return slowManagerChange(async () => managerRequest(await appManager(), configPath, appConfig, change.data, {
         errors: CONFIG_ERRORS, timeoutMs: 155_000, reason: /^The app did not accept these settings, so it keeps its previous ones\. [\w .,:;'()/@<>=+-]{1,300}$/,
       }));
     }
@@ -408,8 +434,11 @@ export async function appsResponse(request: Request, path: string[], session: ()
       if (!change.success) return json({ error: "Choose a public route and enter a DNS hostname without a scheme, port, path, or wildcard." }, 422);
       // Only alias edits can apply or restore routes; a receipt is a metadata write.
       const confirmation = change.data.action === "confirm-public-access";
-      return json(await managerRequest(await appManager(), domainPath, appDomains, change.data, confirmation
-        ? { errors: DOMAIN_CONFIRMATION_ERRORS } : { errors: DOMAIN_ERRORS, timeoutMs: 125_000 }));
+      if (confirmation) {
+        return json(await managerRequest(await appManager(), domainPath, appDomains, change.data, { errors: DOMAIN_CONFIRMATION_ERRORS }));
+      }
+      return slowManagerChange(async () => managerRequest(await appManager(), domainPath, appDomains, change.data,
+        { errors: DOMAIN_ERRORS, timeoutMs: 125_000 }));
     }
     if (request.method === "GET" || request.method === "HEAD") {
       if (!path.length) return json(await managerRequest(await appManager(), "/apps", appInventory));
@@ -462,7 +491,6 @@ export async function appsResponse(request: Request, path: string[], session: ()
     }
     return json({ error: "Apps route not found." }, 404);
   } catch (error) {
-    if (error instanceof ApiError) return json({ error: error.detail }, error.status);
-    return json({ error: "Couldn’t manage local apps. Try again or contact your operator." }, 503);
+    return appsFailure(error);
   }
 }
