@@ -641,6 +641,7 @@ def _needs_bridge(method):
 class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
     """Transport over a local Node.js (Baileys) HTTP bridge; behavior lives in ``WhatsAppBehaviorMixin``. config.extra: bridge_script /
     bridge_port (3000) / session_path, dm_policy / group_policy (open|allowlist|disabled|pairing), allow_from / group_allow_from, send_read_receipts."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
 
     _DEFAULT_BRIDGE_DIR = None  # resolved in __init__
     splits_long_messages = True  # send() chunks via truncate_message()
@@ -1777,6 +1778,7 @@ _SEND_JID_RE = re.compile(r"^\s*[\w-]+@(?:g\.us|s\.whatsapp\.net|lid|broadcast|n
 
 def register(ctx) -> None:
     from . import gateway_env  # env -> GatewayConfig bridge (gateway.config_env)
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         target_ref_syntax_fn=regex_stripped_parser(_SEND_JID_RE),
         # Media goes through Baileys /send-media; ``mentions`` force the standalone route too.
@@ -1793,7 +1795,7 @@ def register(ctx) -> None:
         install_hint="WhatsApp requires a Node.js bridge — see the WhatsApp messaging docs",
         setup_fn=interactive_setup, apply_yaml_config_fn=_apply_yaml_config, cron_deliver_env_var="WHATSAPP_HOME_CHANNEL",
         standalone_sender_fn=_standalone_send, max_message_length=4096, emoji="💬", allow_update_command=True,
-        platform_hint=_PLATFORM_HINT,
+        **reply_capabilities(WhatsAppAdapter), platform_hint=_PLATFORM_HINT,
         # Baileys bridge supports /edit.
         display_tier="medium",
         env_overrides=gateway_env.ENV_OVERRIDES,

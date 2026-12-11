@@ -1187,6 +1187,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                      DiscordSlashAuthMixin, DiscordReactionsMixin, DiscordVaultCodeMixin, DiscordOmaAlertMixin,
                      BasePlatformAdapter):
     """Discord bot adapter: guild/DM messages, threads, slash commands, button approvals, reactions."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
 
     MAX_MESSAGE_LENGTH = 2000
     _SPLIT_THRESHOLD = 1900  # near the 2000-char split point
@@ -7085,6 +7086,7 @@ def register(ctx) -> None:
 
     from .dashboard_card import DASHBOARD_CARD
     from . import gateway_env  # env -> GatewayConfig bridge (gateway.config_env)
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         **SEND_ENTRY_KWARGS,  # send_message target syntax + routing
         name="discord",
@@ -7110,7 +7112,7 @@ def register(ctx) -> None:
         max_message_length=2000,
         emoji="🎮",
         allow_update_command=True,
-        platform_hint=PLATFORM_HINT,
+        **reply_capabilities(DiscordAdapter), platform_hint=PLATFORM_HINT,
         display_tier="high",
         # "-# " subtext reads as metadata.
         display_overrides={"reasoning_style": "subtext"},

@@ -103,6 +103,7 @@ def validate_mattermost_config(config: PlatformConfig) -> bool:
 
 class MattermostAdapter(BasePlatformAdapter):
     """Gateway adapter for Mattermost (self-hosted or cloud)."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
 
     splits_long_messages = True  # send() chunks via truncate_message(MAX_POST_LENGTH)
     serial_receive_loop = True  # the WebSocket loop awaits each event before reading the next
@@ -776,6 +777,7 @@ _PLATFORM_HINT = (
 def register(ctx) -> None:
     """Plugin entry point — called by the Hermes plugin system."""
     from . import gateway_env  # env -> GatewayConfig bridge (gateway.config_env)
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         name="mattermost", label="Mattermost", adapter_factory=MattermostAdapter,
         dashboard_description="Connect Hermes to Mattermost channels and direct messages.",
@@ -788,7 +790,7 @@ def register(ctx) -> None:
         cron_deliver_env_var="MATTERMOST_HOME_CHANNEL",
         standalone_sender_fn=_standalone_send,  # out-of-process cron; without it `deliver=mattermost` fails
         max_message_length=MAX_POST_LENGTH, emoji="💬", allow_update_command=True,
-        platform_hint=_PLATFORM_HINT,
+        **reply_capabilities(MattermostAdapter), platform_hint=_PLATFORM_HINT,
         display_tier="medium",
         env_overrides=gateway_env.ENV_OVERRIDES,
         env_enable_credentials=gateway_env.ENV_ENABLE_CREDENTIALS, **gateway_env.AUTHZ,

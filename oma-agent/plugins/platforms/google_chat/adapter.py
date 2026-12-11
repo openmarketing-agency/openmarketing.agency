@@ -391,6 +391,7 @@ class GoogleChatAdapter(BasePlatformAdapter):
     """Google Chat bot adapter: Pub/Sub pull (or HTTP callbacks) + Chat REST API. Env vars
     are documented in gateway/config.py (GOOGLE_CHAT_PROJECT_ID, GOOGLE_CHAT_SUBSCRIPTION_NAME,
     GOOGLE_CHAT_SERVICE_ACCOUNT_JSON + optional allowlist/home-channel/flow-control keys)."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
 
     MAX_MESSAGE_LENGTH = _MAX_TEXT_LENGTH
     # Pub/Sub supervisor configuration.
@@ -1797,6 +1798,7 @@ async def _standalone_send(
 
 def register(ctx) -> None:
     """Plugin entry point: registers the ``google_chat`` adapter with the platform registry."""
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         name="google_chat",
         dashboard_description="Connect OMA to Google Chat via Cloud Pub/Sub.",
@@ -1819,7 +1821,7 @@ def register(ctx) -> None:
         max_message_length=4000,
         emoji="💬",
         allow_update_command=True,
-        platform_hint=(
+        **reply_capabilities(GoogleChatAdapter), platform_hint=(
             "You are on Google Chat. Limited markdown subset is rendered: *bold*, _italic_, ~strike~, `code`. "
             "No headings or lists. Message size limit: 4000 characters; longer responses are split across multiple "
             "messages. You are in a space (DM or group). Images render inline; audio, video, and document attachments "

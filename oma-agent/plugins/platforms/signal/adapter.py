@@ -176,6 +176,7 @@ def validate_signal_config(config: PlatformConfig) -> bool:
 
 class SignalAdapter(BasePlatformAdapter):
     """Signal messenger adapter using signal-cli HTTP daemon."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
 
     platform = Platform.SIGNAL
     MAX_MESSAGE_LENGTH = MAX_MESSAGE_LENGTH

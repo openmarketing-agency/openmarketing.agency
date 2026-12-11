@@ -4191,6 +4191,23 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
             await self.gateway_runner._clear_durable_active_turn(event)
         getattr(event, "_gateway_marker_released", asyncio.Event()).set()
 
+    def reply_button_event(self, source: SessionSource, label: str, *, tapped_message_id: Optional[str] = None,
+                           tapped_text: Optional[str] = None, tap_id: Optional[str] = None,
+                           like: Optional[MessageEvent] = None) -> MessageEvent:
+        """A tapped reply button (``attach_reply_buttons``) as the tapper's next message: its label, a reply to the
+        message that carried the button, answered without quoting it. *source* is the tapper in that chat; *tap_id*
+        names this tap (default: the tapped message); *like* is an event the platform built for that chat, whose
+        channel settings (channel prompt, skills) carry over. Send it through ``handle_message``, which checks that
+        the tapper may talk to the agent."""
+        from datetime import UTC, datetime
+
+        fields = dict(
+            text=label, message_type=MessageType.TEXT, source=source, user_id=source.user_id,
+            user_name=source.user_name, raw_message=None, message_id=tap_id or tapped_message_id,
+            reply_to_message_id=tapped_message_id, reply_to_text=tapped_text or None, reply_to_is_own_message=True,
+            reply_anchor_override="", reply_expected=True, edit_revision=None, timestamp=datetime.now(UTC))
+        return dataclasses.replace(like, **fields) if like is not None else MessageEvent(**fields)
+
     async def _send_final_text(
         self, event: MessageEvent, session_key: str, text_content: str, metadata: dict[str, Any],
         is_ephemeral_response: bool, ephemeral_ttl: int, record_delivery: Callable,

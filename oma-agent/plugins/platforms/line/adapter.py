@@ -377,6 +377,7 @@ _ENV_SEED_KEYS = (("LINE_PORT", "port", int), ("LINE_HOST", "host", None), ("LIN
 
 class LineAdapter(BasePlatformAdapter):
     """LINE Messaging API gateway adapter (no message editing → REQUIRES_EDIT_FINALIZE stays False)."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
     # Answers /p/<profile>/... on the default listener for a served secondary (shared_ingress).
     serves_profile_prefix: bool = True
 
@@ -979,6 +980,7 @@ def interactive_setup() -> None:
 
 
 def register(ctx) -> None:
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         name="line", label="LINE", adapter_factory=lambda cfg: LineAdapter(cfg), check_fn=check_requirements,
         dashboard_description="Use Hermes from LINE via the LINE Messaging API webhook.",
@@ -990,7 +992,7 @@ def register(ctx) -> None:
         allow_all_env="LINE_ALLOW_ALL_USERS",
         max_message_length=LINE_SAFE_BUBBLE_CHARS,  # per-bubble cap is 5000; smart-chunker uses 4500
         emoji="💚", pii_safe=False, allow_update_command=True,
-        platform_hint=(
+        **reply_capabilities(LineAdapter), platform_hint=(
             "You are chatting via LINE Messaging API. LINE does NOT render "
             "Markdown — text bubbles show ** and # literally. Bare URLs are "
             "auto-linked, but \\[label\\](url) syntax is not. Each text bubble "

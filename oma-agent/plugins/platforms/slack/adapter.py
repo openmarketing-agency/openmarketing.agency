@@ -983,6 +983,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, SlackOmaAlert
     """Slack bot adapter (Socket Mode).
     Needs SLACK_BOT_TOKEN (xoxb-, API calls) and SLACK_APP_TOKEN (xapp-, Socket Mode). DMs +
     mention-gated channels, threads, attachments, slash commands, status text."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
 
     MAX_MESSAGE_LENGTH = 39000  # Slack API allows 40,000 chars; leave margin
     supports_code_blocks = True  # Slack mrkdwn renders fenced code blocks
@@ -7041,6 +7042,7 @@ def register(ctx) -> None:
     from .send_targets import SEND_ENTRY_KWARGS
     from .dashboard_card import DASHBOARD_CARD
     from . import gateway_env  # env -> GatewayConfig bridge (gateway.config_env)
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         **SEND_ENTRY_KWARGS,  # send_message target syntax + routing
         name="slack",
@@ -7067,7 +7069,7 @@ def register(ctx) -> None:
         max_message_length=39000,
         emoji="💼",
         allow_update_command=True,
-        platform_hint=PLATFORM_HINT,
+        **reply_capabilities(SlackAdapter), platform_hint=PLATFORM_HINT,
         display_tier="medium",
         # Bolt posts cannot be edited like CLI; "new"/"all" spam permanent lines.
         display_overrides={"tool_progress": "off", "long_running_notifications": False, "busy_ack_detail": False},

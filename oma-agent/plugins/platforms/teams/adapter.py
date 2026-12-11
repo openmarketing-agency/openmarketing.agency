@@ -349,6 +349,7 @@ def _approval_body(cmd: str, desc: str, *, always: bool = False) -> list:
 
 class TeamsAdapter(BasePlatformAdapter):
     """Microsoft Teams adapter using the microsoft-teams-apps SDK."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
     # Answers /p/<profile>/... on the default listener for a served secondary (shared_ingress).
     serves_profile_prefix: bool = True
 
@@ -864,6 +865,7 @@ def _install_hint() -> str:
 
 
 def register(ctx) -> None:
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         name="teams", label="Microsoft Teams", adapter_factory=lambda cfg: TeamsAdapter(cfg),
         dashboard_description="Connect Hermes to Microsoft Teams chats via the Bot Framework.",
@@ -879,7 +881,7 @@ def register(ctx) -> None:
         allowed_users_env="TEAMS_ALLOWED_USERS", allow_all_env="TEAMS_ALLOW_ALL_USERS",
         max_message_length=28000,  # Teams supports up to ~28 KB per message
         emoji="💼", allow_update_command=True,
-        platform_hint=(
+        **reply_capabilities(TeamsAdapter), platform_hint=(
             "You are chatting via Microsoft Teams. Teams renders a subset of "
             "markdown — bold (**text**), italic (*text*), and inline code "
             "(`code`) work, but complex tables or raw HTML do not. Keep "
