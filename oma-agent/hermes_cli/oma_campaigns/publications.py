@@ -661,6 +661,33 @@ def edit_publication(home: Path, campaign_id: str, publication_id: str, revision
     return {**record, "warnings": warnings} if warnings else record
 
 
+def delete_publication(home: Path, campaign_id: str, publication_id: str, revision: int, approver: str) -> dict:
+    """A reviewer's no: the publication and its revisions are deleted before anything of it goes out, and the
+    publisher's card for it, when there is one, is archived so it never runs. Once the publisher has claimed it (it is
+    going out or went out) it stays."""
+    directory, config = _campaign(home, campaign_id)
+    if not isinstance(approver, str) or not 0 < len(approver) <= 128 or not approver.isprintable() or not approver.strip():
+        raise PublicationError(422, "A valid approver is required.")
+    if not campaign_data_exists(directory):
+        raise PublicationError(404, "Publication not found.")
+    # Writers take the campaign lock before the board lock, and the publisher claims under the campaign lock, so no
+    # claim can slip in between the status check and the delete.
+    with connect_campaign_data(directory, write=True) as conn:
+        row = _row(conn, publication_id)
+        _check_revision(row, revision)
+        if row["status"] in ("publishing", "published"):
+            raise PublicationError(409, "This publication is already going out or went out, so it can't be deleted.")
+        if row["task_id"] and config.get("kanban_board"):
+            with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=config["kanban_board"]) as board:
+                card = kanban_db.get_task(board, row["task_id"])
+                if card and card.status not in ("done", "archived"):
+                    kanban_db.archive_task(board, row["task_id"])
+        conn.execute("DELETE FROM publication_revisions WHERE publication_id = ?", (publication_id,))
+        conn.execute("DELETE FROM publications WHERE id = ?", (publication_id,))
+    _LOG.info("Publication %s of campaign %s deleted by %s.", publication_id, campaign_id, approver)
+    return {"id": publication_id, "revision": revision, "deleted": True}
+
+
 def _edited_draft(row: sqlite3.Row, revision: int, text: str, title: str | None) -> dict:
     """The draft of *row* with the reviewer's wording, refused when it is stale, no longer pending or unchanged."""
     _check_revision(row, revision)

@@ -291,3 +291,74 @@ def test_a_reviewer_rewords_a_post_before_approving_exactly_that_revision(bundle
     assert approved["status"] == "approved" and approved["content"]["text"] == "Reworded copy"
     with pytest.raises(publications.PublicationError, match="no longer awaiting approval"):
         publications.edit_publication(home, "demo", saved["id"], 2, "operator", "Too late")
+
+
+def test_a_reviewer_deletes_what_has_not_gone_out_and_its_publisher_card_never_runs(bundle, clock):
+    from hermes_cli.oma_workspace.server import WorkspaceError, campaign_publications
+
+    home = setup_campaign(bundle, "approve")
+
+    def delete(ident, revision=1):
+        return campaign_publications(home / "oma", "demo", publication_id=ident, operation="delete",
+                                     request={"revision": revision, "approver": "operator"})
+
+    pending = publications.save_publication(home, "demo", AUTHOR, {**POST, "scheduled_at": "2035-01-02T00:00:00Z"})
+    with pytest.raises(WorkspaceError, match="changed"):
+        delete(pending["id"], 2)
+    assert delete(pending["id"]) == {"id": pending["id"], "revision": 1, "deleted": True}
+    assert publications.list_publications(home, "demo")["publications"] == []
+    with pytest.raises(WorkspaceError, match="not found"):
+        delete(pending["id"])
+
+    held = publications.save_publication(home, "demo", AUTHOR, {**POST, "scheduled_at": "2035-01-02T00:00:00Z"})
+    held = publications.approve_publication(home, "demo", held["id"], 1, "operator", schedule_version=held["schedule_version"])
+    delete(held["id"])
+    with connect_closing(board="campaign-demo") as conn:
+        assert kanban_db.get_task(conn, held["task_id"]).status == "archived"
+    with pytest.raises(publications.PublicationError, match="not found"):
+        publications.claim_publication(home, "demo", PUBLISHER, held["id"], 1)
+
+    going = publications.save_publication(home, "demo", AUTHOR, POST)
+    going = publications.approve_publication(home, "demo", going["id"], 1, "operator", schedule_version=going["schedule_version"])
+    with connect_closing(board="campaign-demo") as conn:
+        kanban_db.recompute_ready(conn)
+        assert kanban_db.claim_task(conn, going["task_id"]) is not None
+    publications.claim_publication(home, "demo", PUBLISHER, going["id"], 1)
+    with pytest.raises(WorkspaceError, match="already going out"):
+        delete(going["id"])
+    assert [item["id"] for item in publications.list_publications(home, "demo")["publications"]] == [going["id"]]
+    with pytest.raises(WorkspaceError, match="Invalid"):
+        campaign_publications(home / "oma", "demo", publication_id=going["id"], operation="delete",
+                              request={"revision": 1, "approver": "operator", "reason": "no"})
+
+
+def test_the_workspace_serves_a_reviewers_delete(bundle, clock):
+    import json
+    from threading import Thread
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    from hermes_cli.oma_workspace.server import WorkspaceHTTPServer
+
+    home = setup_campaign(bundle, "approve")
+    saved = publications.save_publication(home, "demo", AUTHOR, POST)
+    key = "d" * 64
+    with WorkspaceHTTPServer(("127.0.0.1", 0), home / "oma", key) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            def call(authorized):
+                request = Request(f"http://127.0.0.1:{server.server_port}/workspace/campaigns/demo/publications/{saved['id']}/delete",
+                                  data=json.dumps({"revision": 1, "approver": "operator"}).encode(),
+                                  headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if authorized else {})})
+                try:
+                    with urlopen(request, timeout=10) as reply:
+                        return reply.status, json.load(reply)
+                except HTTPError as error:
+                    with error:
+                        return error.code, None
+
+            assert call(False)[0] == 401
+            assert call(True) == (200, {"id": saved["id"], "revision": 1, "deleted": True})
+        finally:
+            server.shutdown()
+    assert publications.list_publications(home, "demo")["publications"] == []
