@@ -64,3 +64,18 @@ test("caps the list, counts the rest, and says when a board or the list can't be
   assert.deepEqual(failed.items, []);
   assert.match(failed.error ?? "", /Couldn’t load blocked tasks/);
 });
+
+test("a person step shows the agent's instructions and the previews it links, read whole", async () => {
+  const reason = "Update Precertly's profiles on Instagram and X with the profile kit: http://localhost:3000/previews/social/profile-kit?version=2";
+  const read = async (_board: string, id: string) => detail(id, { blockReason: reason, block: { event: 3, options: [] },
+    comments: [{ id: 1, author: "social__writer", body: reason, userSummary: "Update the profiles on Instagram and X", at: 1 }] });
+  const asked: string[][] = [];
+  const kit = [{ campaign: "social", name: "profile-kit", title: "Profile kit", version: 2, open: "/previews/social/profile-kit?version=2",
+    pictures: [], files: [], kit: [] }];
+  const { items: [step] } = await readBlockedTasks(campaigns, async () => [board("campaign-launch", [task("t4", "blocked")])], read,
+    async (texts) => { asked.push(texts.filter((text): text is string => Boolean(text))); return kit; });
+  assert.equal(step.summary, "Update the profiles on Instagram and X");
+  assert.equal(step.details, reason, "the instructions the summary shortens stay on the card");
+  assert.deepEqual(step.previews, kit);
+  assert.ok(asked[0].includes(reason), "the block reason and comments are searched for preview links");
+});

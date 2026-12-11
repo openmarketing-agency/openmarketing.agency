@@ -27,6 +27,7 @@ import { markAsked } from "./asked";
 import { canDelete, DeletePublication } from "./delete-publication";
 import { entryKey, isSubmission, issueTitle, type Entry } from "./queue";
 import { sendDraftNote } from "./send-note";
+import { TaskPreviews } from "./task-previews";
 
 /** The person's answer when they try a paused task again without saying what to change. */
 const retryNote = "Try again from where the last run stopped.";
@@ -66,7 +67,7 @@ export function TaskBlocker({ task, head, onDone }: { task: BlockedTask; head: R
   const router = useRouter();
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState("");
-  const { board, id, title, summary, stopped, reason, latest, technical, block, assignee } = task;
+  const { board, id, title, summary, stopped, reason, details, previews, latest, technical, block, assignee } = task;
   const options = stopped ? [] : block?.options ?? [];
   const agent = assignee ? agentDisplayName({ id: assignee, name: assignee }) : "the agent";
 
@@ -91,6 +92,8 @@ export function TaskBlocker({ task, head, onDone }: { task: BlockedTask; head: R
     {head}
     <h2 className="q-h">{title}</h2>
     <p className="q-p">{summary}</p>
+    {details && <p className="q-details">{details}</p>}
+    {previews && previews.length > 0 && <TaskPreviews previews={previews} />}
     {latest && <p className="q-latest"><strong>Latest</strong> {latest}</p>}
     {stopped && <div className="ap-acts">
       <button type="button" className="cb pri q-cush" disabled={Boolean(busy)}
@@ -116,7 +119,7 @@ export function TaskBlocker({ task, head, onDone }: { task: BlockedTask; head: R
     <Technical lines={[`Task ${board}/${id}`, assignee ? `Assigned to ${assignee}` : "",
       block ? `Open question: event ${block.event}, ${block.options.length} ${block.options.length === 1 ? "answer" : "answers"} offered`
         : "The open question couldn’t be read.",
-      reason && reason !== summary ? `\n${stopped ? "Last error" : "Reason"}:\n${reason}` : "",
+      reason && reason !== summary && !details ? `\n${stopped ? "Last error" : "Reason"}:\n${reason}` : "",
       technical ? `\nLatest comment:\n${technical}` : ""]}>
       <Link className="ap-open" href={taskPath(board, id)} prefetch={false}>Open the task <ArrowUpRight size={13} aria-hidden="true" /></Link>
     </Technical>

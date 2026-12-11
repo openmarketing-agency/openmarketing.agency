@@ -212,3 +212,35 @@
 .publication-approval label { color: var(--ds-ink); font-size: 13px; font-weight: 800; }
 .publication-approval .ds-input { width: auto; max-width: 100%; height: 38px; }
 .publication-approval .ds-problem { flex-basis: 100%; margin: 0; }
+
+/* A person step's instructions, and the finished work it hands over: a profile kit per platform, or a preview's files. */
+.q-details { max-width: 70ch; margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--ds-well); color: var(--ds-body);
+  font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kit { display: flex; flex-direction: column; gap: 12px; }
+.kit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.kit-head strong { color: var(--ds-ink); font-size: 15px; font-weight: 800; }
+.kit-head a, .kit-pic a, .kit-files a { display: inline-flex; align-items: center; gap: 4px; color: var(--ds-link); font-size: 13px; font-weight: 700;
+  text-decoration: none; }
+.kit-head a:hover, .kit-pic a:hover, .kit-files a:hover { text-decoration: underline; }
+.kit-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 18px; background: #fff;
+  box-shadow: inset 0 -3px 0 rgba(10, 37, 48, 0.04), 0 14px 26px -20px rgba(10, 37, 48, 0.5), 0 0 0 1px rgba(10, 37, 48, 0.08); }
+.kit-card header { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.kit-card header strong { color: var(--ds-ink); font-size: 15px; font-weight: 800; }
+.kit-card header span { overflow: hidden; color: var(--ds-muted); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.kit-where { margin: -6px 0 0; color: var(--ds-muted); font-size: 13px; }
+.kit-pics { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.kit-pic { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.kit-pic img { display: block; width: 112px; height: 112px; border-radius: 14px; background: var(--ds-well); object-fit: cover;
+  box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.08); }
+.kit-pic[data-wide] img { width: min(336px, 100%); height: 112px; }
+.kit-pic figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--ds-muted); font-size: 12.5px; font-weight: 700; }
+.kit-fields { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.kit-fields div { display: flex; flex-direction: column; gap: 4px; }
+.kit-fields dt { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ds-muted); font-size: 12.5px;
+  font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; }
+.kit-fields dd { margin: 0; padding: 9px 12px; border-radius: 11px; background: var(--ds-well); color: var(--ds-ink); font-size: 14.5px;
+  line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kit-copy { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--ds-link); font: inherit; font-size: 12.5px; font-weight: 800; letter-spacing: 0; text-transform: none; cursor: pointer; }
+.kit-copy:hover { background: var(--ds-well); }
+.kit-files { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 0; list-style: none; }
