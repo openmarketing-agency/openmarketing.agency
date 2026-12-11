@@ -365,7 +365,7 @@ one of two things:
 
 - **The reply was persisted but never ledgered.** The stored transcript reply is recorded as
   an unowned ledger row and the marker is cleared; the boot sweep delivers it once with the
-  "Recovered reply" notice. The turn is not regenerated. The reply is judged the way live
+  "♻️ Sent again" notice. The turn is not regenerated. The reply is judged the way live
   delivery would have judged it: a bare silence marker (`[SILENT]`, `NO_REPLY`, ...) on an
   internal turn, or the reply to a diagnostic wake the chat's policy mutes, is owed nothing
   (the marker is cleared, nothing is sent or resumed). A human turn's bare silence marker

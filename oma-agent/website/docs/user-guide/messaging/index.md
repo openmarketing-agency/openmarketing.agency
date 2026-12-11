@@ -309,7 +309,7 @@ Semantics are honest at-least-once:
 - A response that was **mid-send** when the gateway died (the platform may or
   may not have received it), including a redelivery an earlier boot was
   still sending, is redelivered with a visible
-  "♻️ Recovered reply — … may be a duplicate" prefix. Ambiguity is labeled,
+  "♻️ Sent again … You may already have this reply" prefix. Ambiguity is labeled,
   never silently resent.
 - A final send refused by **flood control** (such as Telegram rate limits) is retried automatically
   after the recorded penalty expires, without requiring a reconnect or restart.
