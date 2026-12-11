@@ -4224,8 +4224,10 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                 await attach(event.source.chat_id, result, list(buttons), metadata=metadata)
             except Exception:
                 logger.warning("[%s] Could not add reply buttons for %s", self.name, event.source.chat_id, exc_info=True)
-                try:  # the person still gets the options, as a chat without buttons shows them
-                    await delivery_adapter.send(event.source.chat_id, reply_buttons.as_text(buttons), metadata=metadata)
+                try:  # the person still gets the options, as a chat without buttons shows them, answering what the
+                    # reply answered (QQ, for one, limits messages that answer nothing)
+                    await delivery_adapter.send(event.source.chat_id, reply_buttons.as_text(buttons),
+                                                reply_to=_reply_anchor_for_event(event), metadata=metadata)
                 except Exception:
                     logger.warning("[%s] Could not send the reply's options to %s", self.name, event.source.chat_id)
         if getattr(delivery_adapter, "sends_draft_pictures", False) and getattr(result, "success", False) \

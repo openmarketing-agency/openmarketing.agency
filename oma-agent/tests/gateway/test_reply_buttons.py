@@ -104,7 +104,8 @@ async def test_buttons_that_fail_leave_the_options_as_a_line(monkeypatch):
     monkeypatch.setattr(adapter, "send_final_ledgered", AsyncMock(return_value=(result, adapter)))
     labels = ["✅ Approve #12", "👀 Review #12"]
     await adapter._send_final_text(_event(), "k", STATUS, {"thread_id": "7"}, False, 0, lambda _r: None, buttons=labels)
-    adapter.send.assert_awaited_once_with("42", "👉 ✅ Approve #12 · 👀 Review #12", metadata={"thread_id": "7"})
+    adapter.send.assert_awaited_once_with("42", "👉 ✅ Approve #12 · 👀 Review #12", reply_to="1",
+                                          metadata={"thread_id": "7"})
 
 
 @pytest.mark.asyncio
