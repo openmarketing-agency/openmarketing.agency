@@ -3793,8 +3793,10 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         """2-per-row layout keeps labels readable on mobile (a 4-button row truncates)."""
         return [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
 
-    async def attach_reply_buttons(self, chat_id: str, result: SendResult, labels: list[str]) -> None:
-        """Show ``labels`` as buttons under the last message of a sent reply (see ``gateway.reply_buttons``)."""
+    async def attach_reply_buttons(self, chat_id: str, result: SendResult, labels: list[str],
+                                   metadata: Optional[dict[str, Any]] = None) -> None:
+        """Show ``labels`` as buttons under the last message of a sent reply (see ``gateway.reply_buttons``);
+        *metadata* is the reply's (its thread)."""
         raw = result.raw_response if isinstance(result.raw_response, dict) else {}
         message_id = (raw.get("message_ids") or [result.message_id])[-1]
         if not message_id or not self._bot:

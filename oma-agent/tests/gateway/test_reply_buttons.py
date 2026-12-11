@@ -70,10 +70,12 @@ async def test_buttons_go_under_a_reply_that_landed(monkeypatch, landed):
     result = SendResult(success=landed, message_id="m1" if landed else None)
     monkeypatch.setattr(adapter, "send_final_ledgered", AsyncMock(return_value=(result, adapter)))
     recorded = []
-    await adapter._send_final_text(_event(), "k", STATUS, {}, False, 0, recorded.append, buttons=["👀 Review #12"])
+    await adapter._send_final_text(_event(), "k", STATUS, {"thread_id": "7"}, False, 0, recorded.append,
+                                   buttons=["👀 Review #12"])
     assert recorded == [result]
     if landed:
-        adapter.attach_reply_buttons.assert_awaited_once_with("42", result, ["👀 Review #12"])
+        adapter.attach_reply_buttons.assert_awaited_once_with("42", result, ["👀 Review #12"],
+                                                              metadata={"thread_id": "7"})
     else:
         adapter.attach_reply_buttons.assert_not_awaited()
 

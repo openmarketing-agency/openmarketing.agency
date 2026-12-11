@@ -4221,7 +4221,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         attach = getattr(delivery_adapter, "attach_reply_buttons", None)
         if buttons and callable(attach) and getattr(result, "success", False):
             try:  # the reply landed; its buttons are a convenience on top
-                await attach(event.source.chat_id, result, list(buttons))
+                await attach(event.source.chat_id, result, list(buttons), metadata=metadata)
             except Exception:
                 logger.warning("[%s] Could not add reply buttons for %s", self.name, event.source.chat_id, exc_info=True)
                 try:  # the person still gets the options, as a chat without buttons shows them
