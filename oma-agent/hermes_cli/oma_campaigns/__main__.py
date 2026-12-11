@@ -30,6 +30,10 @@ def _analytics_home(campaign_id: str, *, write: bool) -> Path:
 
 
 def _plan_campaign(campaign_id: str | None) -> tuple[Path, str]:
+    return _orchestrator_campaign(campaign_id, "Only the campaign's orchestrator reviews its plan.")
+
+
+def _orchestrator_campaign(campaign_id: str | None, refusal: str) -> tuple[Path, str]:
     """The default profile names the campaign; a campaign profile must be that campaign's orchestrator."""
     profile = get_hermes_home().resolve()
     if profile == get_default_hermes_root(home=profile).resolve():
@@ -40,14 +44,30 @@ def _plan_campaign(campaign_id: str | None) -> tuple[Path, str]:
 
     home, own, agent_id = _agent_campaign()
     if campaign_id not in (None, own) or agent_id != campaign_role_id(own, "orchestrator"):
-        raise ValueError("Only the campaign's orchestrator reviews its plan.")
+        raise ValueError(refusal)
     return home, own
+
+
+def _activity(args) -> dict:
+    from .watchers import remove_watcher, run_due, save_watcher, skip_watcher, try_watcher, watcher_status
+
+    home, campaign_id = _orchestrator_campaign(args.id, "Only the campaign's orchestrator manages its activity watchers.")
+    actions = {
+        "activity-watcher-save": lambda: save_watcher(home, campaign_id, args.tool, _stdin_code(), args.every),
+        "activity-watcher-test": lambda: try_watcher(home, campaign_id, args.tool),
+        "activity-watcher-skip": lambda: skip_watcher(home, campaign_id, args.tool, args.reason),
+        "activity-watcher-remove": lambda: remove_watcher(home, campaign_id, args.tool),
+        "activity-watchers": lambda: watcher_status(home, campaign_id),
+        "activity-check": lambda: run_due(home, campaign_id, force=True) or {
+            "campaign_id": campaign_id, "ran": [], "note": "No tested activity watchers yet."},
+    }
+    return actions[args.command]()
 
 
 def _stdin_code() -> str:
     code = sys.stdin.read(20_001)
     if len(code) > 20_000:
-        raise ValueError("Collector code exceeds 20,000 characters.")
+        raise ValueError("Code exceeds 20,000 characters.")
     return code
 
 
@@ -180,6 +200,19 @@ def main(argv=None) -> int:
         collector.add_argument("measure")
     commands.add_parser("analytics-collectors", help="List the campaign's collectors and their test status").add_argument("id")
     commands.add_parser("analytics-collect", help="Run the tested collectors and save their rows").add_argument("id")
+    for verb, text in (("activity-watcher-save", "Save a connected tool's activity watcher code from stdin"),
+                       ("activity-watcher-test", "Replay, quiet-run and format-check a tool's activity watcher"),
+                       ("activity-watcher-skip", "Record that a connected tool has no activity to watch"),
+                       ("activity-watcher-remove", "Remove a tool's activity watcher")):
+        watcher = commands.add_parser(verb, help=text)
+        watcher.add_argument("id")
+        watcher.add_argument("tool")
+        if verb == "activity-watcher-save":
+            watcher.add_argument("--every", type=int, help="Minutes between checks (5-60, default 10)")
+        if verb == "activity-watcher-skip":
+            watcher.add_argument("--reason", required=True, help="Why the tool has nothing to watch")
+    commands.add_parser("activity-watchers", help="List the campaign's activity watchers and their state").add_argument("id")
+    commands.add_parser("activity-check", help="Run the campaign's tested activity watchers now").add_argument("id")
     breakdown = commands.add_parser("analytics-breakdown", help="Read a saved campaign analytics breakdown")
     breakdown.add_argument("id")
     breakdown.add_argument("source")
@@ -388,6 +421,9 @@ def main(argv=None) -> int:
                     raise ValueError('Supply {"plans": [...], "flow": {...}} or {} as JSON on stdin.') from None
                 result = save_plan(home, campaign_id, args.reviewed, args.revision, payload)
             print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        if args.command.startswith("activity-"):
+            print(json.dumps(_activity(args), indent=2, ensure_ascii=False))
             return 0
         writes = ("analytics-save", "analytics-collector-save", "analytics-collector-test", "analytics-collect")
         home = (_analytics_home(args.id, write=args.command in writes)

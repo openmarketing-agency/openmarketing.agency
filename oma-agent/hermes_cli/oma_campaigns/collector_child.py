@@ -15,14 +15,16 @@ import anyio
 from anyio.from_thread import start_blocking_portal
 
 from hermes_cli.oma_campaigns.collectors import ALLOWED_IMPORTS, BLOCKED_NAMES
+from tools.mcp_tool_common import mcp_field
 
 TOOL_TIMEOUT = 60
 
 
 def _decode(result) -> object:
     """A tool result as data: the JSON in its text content when there is some, else the text."""
-    if getattr(result, "structuredContent", None):
-        return result.structuredContent
+    structured = mcp_field(result, "structured_content", "structuredContent")
+    if structured:
+        return structured
     text = "".join(getattr(part, "text", "") for part in getattr(result, "content", []) or [])
     try:
         return json.loads(text)
@@ -45,7 +47,7 @@ async def _session(server: dict):
 async def _call(session, name: str, arguments: dict):
     with anyio.fail_after(TOOL_TIMEOUT):
         result = await session.call_tool(name, arguments)
-    if getattr(result, "isError", False):
+    if mcp_field(result, "is_error", "isError", False):
         raise RuntimeError(f"{name} returned an error: {str(_decode(result))[:400]}")
     return _decode(result)
 

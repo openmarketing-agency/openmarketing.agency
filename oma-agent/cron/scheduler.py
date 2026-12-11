@@ -2197,27 +2197,12 @@ def _prepare_job_prompt(
     """Run every pre-agent gate and build the prompt. Returns ``(early_result, prompt)``: an early
     result short-circuits ``run_job`` (no_agent job, empty payload, monitor gate, wake gate,
     injection block, empty prompt); otherwise ``prompt`` is set."""
-    from hermes_cli.oma_campaigns.analytics_cron import JOB_ID, refresh_collectors, refresh_publications
+    from cron.scheduler_oma import managed_job_result
 
-    if job_id == JOB_ID:
-        from hermes_cli.oma_campaigns.analytics import AnalyticsError
-
-        try:
-            refresh_publications(_get_hermes_home(), job, cancel_event)
-        except AnalyticsError as exc:
-            return (False, f"# {job_name}\n\n{exc}", SILENT_MARKER, str(exc)), None
-        except (OSError, ValueError):
-            return (False, f"# {job_name}\n\nCould not refresh local publication counts.", SILENT_MARKER,
-                    "Could not refresh local publication counts."), None
-        if job.get("no_agent"):
-            error = "Sync the campaign to upgrade its Analyst job."
-            return (False, f"# {job_name}\n\n{error}", SILENT_MARKER, error), None
-        # Tested collectors replace the model turn; until there are any, the analyst collects by hand.
-        collected = refresh_collectors(_get_hermes_home(), job)
-        if collected is not None:
-            return (True, f"# {job_name}\n\n{collected}", SILENT_MARKER, None), None
-        # Refresh always starts the same managed turn, not an editable per-fire task.
-        extra_prompt = None
+    early, extra_prompt = managed_job_result(job, job_id, job_name, extra_prompt, cancel_event, _get_hermes_home(),
+                                             SILENT_MARKER)
+    if early is not None:
+        return early, None
     # Fail closed on a corrupt config.yaml: defaults would let auto-detection bill a provider the
     # user never chose. no_agent jobs are exempt. Escape hatch: HERMES_IGNORE_USER_CONFIG=1.
     if not job.get("no_agent"):

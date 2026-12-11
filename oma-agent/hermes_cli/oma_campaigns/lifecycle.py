@@ -219,5 +219,8 @@ def set_lifecycle(home: Path, campaign_id: str, target: str) -> dict:
         config = review_plan_on_resume(home, config, status["kanban_board"])
         ask_for_flow(home, config, status["kanban_board"])
         atomic_config_write(path, {**config, "lifecycle_state": "resumed"})
+        from hermes_cli.oma_campaigns.watchers_cron import start_watchers
+
+        start_watchers(home, campaign_id, config, resumed=True)
     rescan_gateway_profiles(home)
     return {"id": campaign_id, "state": "resumed"}
