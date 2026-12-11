@@ -79,6 +79,7 @@ const previews = [
     version(1, "index.html", "2026-12-08T09:00:00+00:00")] },
   { campaign: "youtube-tutorials", name: "tutorial-3", title: "Tutorial 3", versions: [version(1, "index.html", "2026-12-06T09:00:00+00:00")] },
   { campaign: "youtube-tutorials", name: "first-thumbnail", title: "First thumbnail", versions: [version(1, "thumb.png", "2026-12-05T09:00:00+00:00")] },
+  { campaign: "youtube-tutorials", name: "teaser", title: "Teaser", versions: [version(1, "teaser.mp4", "2026-12-01T09:00:00+00:00")] },
   { campaign: "technical-seo", name: "ranked-issues-and-fix-brief", title: "Ranked issues and fix brief",
     versions: [version(1, "index.html", "2026-12-09T09:00:00+00:00")] },
   { campaign: "social", name: "statcard-carousel", title: "Statcard carousel", versions: [version(2, "index.html", "2026-12-04T09:00:00+00:00")] },
@@ -168,10 +169,17 @@ test("the library reads each asset's type, series, status and picture, and never
   assert.match(cut.image ?? "", /^\/preview-files\/[^/]+\/thumbnail-final\.png$/);
   assert.deepEqual([by("tutorial-3").type, by("tutorial-3").recorded, by("tutorial-3").image], ["video", false, undefined]);
   assert.match(by("first-thumbnail").image ?? "", /^\/preview-files\/[^/]+\/thumb\.png$/);
+  // Each page shows on its card as it is; a recorded video without a thumbnail shows its first frame.
+  assert.match(by("issue-2026-12-08").page ?? "", /^\/preview-files\/[^/]+\/index\.html$/);
+  assert.equal(by("first-thumbnail").page, undefined);
+  assert.deepEqual([by("teaser").recorded, by("teaser").image], [true, undefined]);
+  assert.match(by("teaser").video ?? "", /^\/preview-files\/[^/]+\/teaser\.mp4$/);
+  assert.equal(cut.video, undefined, "a video with a thumbnail shows the thumbnail");
   assert.deepEqual([by("ranked-issues-and-fix-brief").type, by("ranked-issues-and-fix-brief").kind], ["doc", "Brief"]);
   // A carousel's page of slides is an image, and its card shows the first slide.
   assert.deepEqual([by("statcard-carousel").type, by("statcard-carousel").status?.text], ["image", "Waiting for you"]);
   assert.match(by("statcard-carousel").image ?? "", /^\/preview-files\/[^/]+\/slide-1-cover\.jpg$/);
+  assert.equal(by("statcard-carousel").page, undefined, "a page of slides shows its first picture, not the page");
 
   const read = asked.filter((path) => /^\/workspace\/previews\/[^?]+\/\d+$/.test(path)).sort();
   assert.deepEqual(read, ["/workspace/previews/social/statcard-carousel/2", "/workspace/previews/technical-seo/ranked-issues-and-fix-brief/1",
@@ -179,6 +187,13 @@ test("the library reads each asset's type, series, status and picture, and never
 });
 
 const text = (html: string) => html.replace(/<!-- -->/g, "").replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&");
+
+/** The asset each live frame on a page shows, read from its signed link: campaign, name, version and file. */
+const frames = (html: string) => [...html.matchAll(/<span class="al-live" style="--frame-width:(\d+)px"><iframe src="\/preview-files\/([^."]+)\.[^/"]+\/([^"]+)"([^>]*)>/g)]
+  .map(([, width, payload, file, rest]) => {
+    const [campaign, name, version] = JSON.parse(Buffer.from(payload, "base64url").toString()) as [string, string, number];
+    return { width: Number(width), asset: `${campaign}/${name}/${version}/${file}`, sandbox: rest.match(/sandbox="([^"]*)"/)?.[1] };
+  });
 
 /** Renders an Assets route as the server would, with the session, the link and the server actions stubbed. */
 async function renderRoute(t: TestContext, route: string, query: string, props: object = {}) {
@@ -209,8 +224,8 @@ test("the grid counts each type, stacks a series into one card and links each as
   const html = await renderLibrary(t);
   assert.match(html, /<h1>Assets<\/h1>/);
   assert.match(html, /href="\/brand\/assets">Brand<\/a>/);
-  assert.match(html, /aria-pressed="true"[^>]*>(?:<svg.*?<\/svg>)All<em>8<\/em>/);
-  for (const [label, count] of [["Emails", 2], ["Videos", 2], ["Images", 2], ["Pages", 0], ["Docs", 1], ["Templates", 1]] as const) {
+  assert.match(html, /aria-pressed="true"[^>]*>(?:<svg.*?<\/svg>)All<em>9<\/em>/);
+  for (const [label, count] of [["Emails", 2], ["Videos", 3], ["Images", 2], ["Pages", 0], ["Docs", 1], ["Templates", 1]] as const) {
     assert.match(html, new RegExp(`</svg>${label}<em>${count}</em>`), label);
   }
   assert.match(html, /<option value=""[^>]*>All campaigns<\/option><option value="newsletter">Fernway Weekly<\/option>/);
@@ -220,6 +235,15 @@ test("the grid counts each type, stacks a series into one card and links each as
   assert.match(html, /<a class="al-card" data-preview-page="" href="\/previews\/youtube-tutorials\/tutorial-2-final">/);
   assert.match(html, /<span class="al-status" data-tone="wait">Waiting for you<\/span><em>v3<\/em>/);
   assert.ok(html.includes("Script ready, not recorded yet"));
+  // Each card shows its asset as it is: the newest issue on the series' card, the doc and the script on paper. No
+  // email or doc runs scripts there.
+  assert.deepEqual(frames(html), [
+    { width: 760, asset: "technical-seo/ranked-issues-and-fix-brief/1/index.html", sandbox: "" },
+    { width: 600, asset: "newsletter/issue-2026-12-08/1/index.html", sandbox: "" },
+    { width: 760, asset: "youtube-tutorials/tutorial-3/1/index.html", sandbox: "" },
+    { width: 600, asset: "newsletter/newsletter-templates/1/index.html", sandbox: "" },
+  ]);
+  assert.match(html, /<video src="\/preview-files\/[^/"]+\/teaser\.mp4#t=0\.5" preload="metadata"/);
   assert.match(html, /<span class="al-type">.*?<\/svg>Brief<\/span>/);
   // Newest first: the recorded tutorial (Dec 10) comes before the doc (Dec 9).
   assert.ok(html.indexOf("tutorial-2-final") < html.indexOf("ranked-issues-and-fix-brief"));

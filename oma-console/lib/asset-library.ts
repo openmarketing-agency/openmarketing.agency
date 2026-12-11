@@ -27,6 +27,8 @@ export function imageSet(entry: string, files: string[] = []) {
   return rest.length > 0 && rest.every((path) => imageFile.test(path)) ? [...rest].sort() : [];
 }
 
+export const pageFile = /\.html?$/i;
+
 const channels: [RegExp, AssetType][] = [
   [/^(?:listmonk|email|mailchimp|sendgrid|brevo|beehiiv|convertkit|kit|resend|mailerlite|klaviyo|substack|buttondown|loops|postmark)$/, "email"],
   [/^(?:youtube|tiktok|vimeo|wistia)$/, "video"],
@@ -121,6 +123,10 @@ export type LibraryAsset = {
   kind?: string;
   /** A signed link to the picture the card shows: the image itself, or a video's thumbnail. */
   image?: string;
+  /** A signed link to the asset's page, which the card shows as it is, scaled down. */
+  page?: string;
+  /** For a recorded video without a thumbnail: a signed link to the video, whose first frame the card shows. */
+  video?: string;
   /** For a video: whether it is recorded, or only its script is ready. */
   recorded?: boolean;
 };

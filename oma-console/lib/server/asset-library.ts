@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 import {
-  assetStatus, assetType, channelType, docKind, imageFile, imageSet, seriesOf, seriesTitle, videoFile, type LibraryAsset,
+  assetStatus, assetType, channelType, docKind, imageFile, imageSet, pageFile, seriesOf, seriesTitle, videoFile, type LibraryAsset,
 } from "@/lib/asset-library";
 import { loadAgentWorkspace, workspaceRequest, WorkspaceRequestError, type AgentWorkspace } from "./agent-workspace";
 import { listPreviews, previewFileUrl, readAssetVersion, type Preview } from "./previews";
@@ -111,6 +111,8 @@ export async function loadAssetLibrary(): Promise<AssetLibrary> {
     const stem = series(preview);
     const picture = type === "image" ? (imageFile.test(latest.entry) ? latest.entry : imageSet(latest.entry, paths)[0])
       : type === "video" ? thumbnailOf(paths) : undefined;
+    const video = type === "video"
+      ? (videoFile.test(latest.entry) ? latest.entry : paths.filter((path) => videoFile.test(path)).sort().at(-1)) : undefined;
     const status = assetStatus(type, used.find((use) => use.asset === name));
     return {
       campaign, campaignName: context.name, brand: context.brand, name, title, type, version: latest.version,
@@ -119,7 +121,9 @@ export async function loadAssetLibrary(): Promise<AssetLibrary> {
       ...(status && { status }),
       ...(type === "doc" && { kind: docKind(title) }),
       ...(picture && { image: previewFileUrl(campaign, name, latest.version, picture) }),
-      ...(type === "video" && { recorded: videoFile.test(latest.entry) || paths.some((path) => videoFile.test(path)) }),
+      ...(type !== "image" && pageFile.test(latest.entry) && { page: previewFileUrl(campaign, name, latest.version, latest.entry) }),
+      ...(video && !picture && { video: previewFileUrl(campaign, name, latest.version, video) }),
+      ...(type === "video" && { recorded: Boolean(video) }),
     };
   }));
   const campaigns = ids.map((id) => ({ id, name: campaignContext(records, id).name }))
