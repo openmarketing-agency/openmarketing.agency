@@ -97,66 +97,80 @@
   color: var(--ds-muted); font-size: 15px; line-height: 1.5; text-align: center;
 }
 
-/* The card pictures: each type drawn the way it will look. */
+/* The card pictures: the asset itself, scaled down, in the frame of its kind. */
 .al-th { position: absolute; inset: 0; display: flex; box-sizing: border-box; }
-.al-ln { display: block; height: 4px; border-radius: 2px; background: #e4e7ea; }
-.al-ln[data-short] { width: 60%; }
-.al-th-email { justify-content: center; padding-top: 38px; background: linear-gradient(180deg, #efeaff 0%, #e3dcfb 100%); }
-.al-th-email[data-template] { background: linear-gradient(180deg, #eef2f3 0%, #e2e7ea 100%); }
-.al-sheet {
-  display: flex; flex-direction: column; gap: 6px; width: 66%; padding: 12px 14px; box-sizing: border-box; overflow: hidden;
-  border-top: 3px solid #6b4ee6; border-radius: 8px 8px 0 0; background: #fff; box-shadow: 0 10px 20px -10px rgba(60, 40, 140, 0.45);
+.al-live { position: absolute; inset: 0; overflow: hidden; --scale: 0.39; }
+.al-paper .al-live { --scale: 0.31; }
+.al-view .al-live { --scale: 0.23; }
+.al-live iframe {
+  position: absolute; top: 0; left: 0; width: var(--frame-width); height: calc(100% / var(--scale)); border: 0;
+  background: #fff; transform: scale(var(--scale)); transform-origin: 0 0; pointer-events: none;
 }
-.al-th-email[data-template] .al-sheet { border-top-color: var(--ds-ink); }
-.al-logo {
-  display: flex; align-items: center; justify-content: space-between; gap: 6px; overflow: hidden; color: #6b4ee6;
-  font-family: var(--ds-display); font-size: 10px; font-weight: 800; white-space: nowrap;
-}
-.al-logo em { color: var(--ds-faint); font-family: inherit; font-size: 7px; font-style: normal; letter-spacing: 0.1em; text-transform: uppercase; }
-.al-sheet b,
-.al-body b,
-.al-paper b {
+/* A stand-in, for an asset without a page to show. */
+.al-stand-in { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; }
+.al-stand-in b {
   display: -webkit-box; overflow: hidden; color: var(--ds-ink); font-family: var(--ds-display); font-size: 12.5px; font-weight: 800;
   line-height: 1.15; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
 }
-.al-slot {
-  display: flex; align-items: center; justify-content: center; height: 20px; flex: none; border: 1.5px dashed #b4bcc0; border-radius: 5px;
-  color: var(--ds-faint); font-size: 8.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+.al-ln { display: block; height: 4px; border-radius: 2px; background: #e4e7ea; }
+.al-ln[data-short] { width: 60%; }
+
+/* An email on a sheet; a template on a grey backdrop. */
+.al-th-email { justify-content: center; padding-top: 22px; background: linear-gradient(180deg, #efeaff 0%, #e3dcfb 100%); }
+.al-th-email[data-template] { background: linear-gradient(180deg, #eef2f3 0%, #e2e7ea 100%); }
+.al-sheet {
+  position: relative; width: 84%; overflow: hidden; border-radius: 8px 8px 0 0; background: #fff;
+  box-shadow: 0 10px 20px -10px rgba(60, 40, 140, 0.45);
 }
-.al-slot[data-tall] { height: 40px; }
-.al-th-video { flex-direction: column; justify-content: center; padding: 0 18px; color: #fff; background: var(--ds-ink); }
-.al-th-video b { max-width: 68%; font-family: var(--ds-display); font-size: 21px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; overflow-wrap: anywhere; }
-.al-th-video img,
-.al-th-image img { object-fit: cover; }
-.al-play {
-  position: absolute; top: 50%; right: 26px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px;
-  margin-top: -22px; border-radius: 50%; background: rgba(255, 255, 255, 0.95); color: var(--ds-ink); box-shadow: 0 8px 16px -6px rgba(0, 0, 0, 0.6);
+.al-th-email[data-template] .al-sheet { box-shadow: 0 10px 20px -10px rgba(10, 37, 48, 0.4); }
+
+/* A doc on paper; a video's script on paper, on stripes, until it is recorded. */
+.al-th-doc { justify-content: center; padding-top: 22px; background: linear-gradient(180deg, #fff3d1 0%, #ffe7a6 100%); }
+.al-th-doc[data-script] { background: repeating-linear-gradient(135deg, #f2f4f5 0 10px, #e8ecee 10px 20px); }
+.al-paper {
+  position: relative; width: 84%; overflow: hidden; border-radius: 6px 6px 0 0; background: #fff;
+  box-shadow: 0 10px 20px -10px rgba(150, 110, 10, 0.5);
 }
-.al-th-video[data-script] {
-  align-items: center; gap: 8px; padding: 0 24px; color: var(--ds-muted); font-size: 12.5px; font-weight: 800; text-align: center;
-  background: repeating-linear-gradient(135deg, #f2f4f5 0 10px, #e8ecee 10px 20px);
+.al-th-doc[data-script] .al-paper { box-shadow: 0 10px 20px -10px rgba(10, 37, 48, 0.4); }
+.al-paper::after {
+  content: ""; position: absolute; z-index: 1; top: 0; right: 0; border-width: 0 14px 14px 0; border-style: solid;
+  border-color: transparent #ffedb8 #eef1f3 transparent;
 }
-.al-th-image { align-items: flex-end; padding: 16px; color: #fff; background-color: #fff; }
-.al-th-image b { position: relative; max-width: 75%; font-family: var(--ds-display); font-size: 21px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
-.al-th-page { display: block; padding: 38px 22px 0; background: linear-gradient(180deg, #ddf3f6 0%, #c5e9ee 100%); }
-.al-win { display: block; height: 100%; overflow: hidden; border-radius: 9px 9px 0 0; background: #fff; box-shadow: 0 10px 20px -10px rgba(10, 90, 110, 0.5); }
-.al-bar { display: flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; background: #eef1f3; }
+.al-th-doc[data-script] .al-paper::after { border-right-color: #eceff1; }
+.al-note {
+  position: absolute; bottom: 10px; left: 50%; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
+  border-radius: 999px; background: rgba(255, 255, 255, 0.95); color: var(--ds-muted); font-size: 12px; font-weight: 800;
+  white-space: nowrap; transform: translateX(-50%); box-shadow: 0 2px 6px -2px rgba(10, 37, 48, 0.35);
+}
+
+/* A web page in a browser window. */
+.al-th-page { display: block; padding: 30px 18px 0; background: linear-gradient(180deg, #ddf3f6 0%, #c5e9ee 100%); }
+.al-win {
+  display: flex; flex-direction: column; height: 100%; overflow: hidden; border-radius: 9px 9px 0 0; background: #fff;
+  box-shadow: 0 10px 20px -10px rgba(10, 90, 110, 0.5);
+}
+.al-bar { display: flex; flex: none; align-items: center; gap: 4px; height: 20px; padding: 0 8px; background: #eef1f3; }
 .al-bar i { width: 6px; height: 6px; border-radius: 50%; background: #c3cacd; }
 .al-bar em {
   flex: 1; height: 11px; margin-left: 6px; padding: 0 6px; overflow: hidden; border-radius: 4px; background: #fff;
   color: var(--ds-faint); font-size: 7px; font-style: normal; line-height: 11px; white-space: nowrap;
 }
-.al-body { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; }
-.al-body small { color: var(--ds-link); font-size: 6.5px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
-.al-th-doc { justify-content: center; padding-top: 34px; background: linear-gradient(180deg, #fff3d1 0%, #ffe7a6 100%); }
-.al-paper {
-  position: relative; display: flex; flex-direction: column; gap: 6px; width: 58%; padding: 14px; box-sizing: border-box;
-  border-radius: 6px 6px 0 0; background: #fff; box-shadow: 0 10px 20px -10px rgba(150, 110, 10, 0.5);
+.al-view { position: relative; flex: 1; }
+
+/* A video: its thumbnail, or its first frame, with a play button. */
+.al-th-video { flex-direction: column; justify-content: center; padding: 0 18px; color: #fff; background: var(--ds-ink); }
+.al-th-video b { max-width: 68%; font-family: var(--ds-display); font-size: 21px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.al-th-video img,
+.al-th-image img { object-fit: cover; }
+.al-th-video video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.al-play {
+  position: absolute; top: 50%; right: 26px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px;
+  margin-top: -22px; border-radius: 50%; background: rgba(255, 255, 255, 0.95); color: var(--ds-ink); box-shadow: 0 8px 16px -6px rgba(0, 0, 0, 0.6);
 }
-.al-paper::after { content: ""; position: absolute; top: 0; right: 0; border-width: 0 16px 16px 0; border-style: solid; border-color: transparent #ffedb8 #eef1f3 transparent; }
-.al-paper small { color: #b07d08; font-size: 7px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
-.al-paper b { font-size: 12px; }
-.al-code { display: block; height: 22px; flex: none; border-radius: 4px; background: #eef1f3; }
+
+/* A picture, edge to edge. */
+.al-th-image { align-items: flex-end; padding: 16px; color: #fff; background-color: #fff; }
+.al-th-image b { position: relative; max-width: 75%; font-family: var(--ds-display); font-size: 21px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
 
 @container (max-width: 1100px) { .al-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container (max-width: 820px) { .al-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -3,8 +3,9 @@
 import Image from "next/image";
 import { Clapperboard, FileText, Image as Picture, LayoutTemplate, Mail, PanelsTopLeft, Play, ScrollText } from "lucide-react";
 
-import { LocalDate } from "@/components/local-time";
 import { typeLabels, type AssetStatus, type AssetType, type LibraryAsset } from "@/lib/asset-library";
+
+import { LiveFrame } from "./live-frame";
 
 const icons = { email: Mail, video: Clapperboard, image: Picture, page: PanelsTopLeft, doc: FileText, template: LayoutTemplate };
 
@@ -33,48 +34,51 @@ const posters = [
 ];
 const poster = (name: string) => posters[[...name].reduce((sum, letter) => (sum + letter.charCodeAt(0)) % 997, 0) % posters.length];
 
-const Lines = ({ short = true }: { short?: boolean }) => <><i className="al-ln" /><i className="al-ln" />{short && <i className="al-ln" data-short="" />}</>;
+/** The width each kind of page lays out at before it is scaled to its card: an email's 600 pixels, a doc's, a site's. */
+const frameWidths: Record<AssetType, number> = { email: 600, template: 600, doc: 760, video: 760, page: 1024, image: 760 };
 
-/** The card's picture, drawn the way the asset will look: a mail, a video, a picture, a web page or a paper. */
+/** The asset's own page, scaled down; a drawn stand-in when it has no page to show. */
+function Live({ asset }: { asset: LibraryAsset }) {
+  if (asset.page) {
+    return <LiveFrame src={asset.page} width={frameWidths[asset.type]} title={asset.title} />;
+  }
+  return <span className="al-stand-in"><b>{asset.title}</b><i className="al-ln" /><i className="al-ln" /><i className="al-ln" data-short="" /></span>;
+}
+
+/** The card's picture: the asset itself, as it will look, in the frame of its kind: a mail, a paper or a browser window. */
 export function AssetThumb({ asset }: { asset: LibraryAsset }) {
   const { type, title } = asset;
-  const created = seconds(asset.createdAt);
-  if (type === "email" || type === "template") {
-    return <span className="al-th al-th-email" data-template={type === "template" ? "" : undefined}>
-      <span className="al-sheet">
-        <span className="al-logo">{asset.brand || asset.campaignName}
-          <em>{type === "template" ? "Template" : created !== undefined && <LocalDate at={created} />}</em></span>
-        {type === "template"
-          ? <><span className="al-slot">Headline</span><span className="al-slot" data-tall="">Story</span><span className="al-slot">Button</span></>
-          : <><b>{title}</b><Lines /></>}
-      </span>
-    </span>;
-  }
-  if (type === "video" && !asset.recorded) {
-    return <span className="al-th al-th-video" data-script="">
-      <ScrollText size={22} strokeWidth={2} aria-hidden="true" /><span>Script ready, not recorded yet</span>
-    </span>;
-  }
-  if (type === "video") {
-    return <span className="al-th al-th-video" style={asset.image ? undefined : { background: poster(asset.name) }}>
-      {asset.image ? <Image src={asset.image} alt="" fill sizes="320px" unoptimized /> : <b>{title}</b>}
-      <span className="al-play"><Play size={20} fill="currentColor" strokeWidth={0} aria-hidden="true" /></span>
-    </span>;
-  }
   if (type === "image") {
     return <span className="al-th al-th-image" style={asset.image ? undefined : { background: poster(asset.name) }}>
       {asset.image ? <Image src={asset.image} alt="" fill sizes="320px" unoptimized /> : <b>{title}</b>}
     </span>;
   }
+  if (type === "video" && asset.recorded) {
+    return <span className="al-th al-th-video" style={asset.image || asset.video ? undefined : { background: poster(asset.name) }}>
+      {asset.image ? <Image src={asset.image} alt="" fill sizes="320px" unoptimized />
+        : asset.video ? <video src={`${asset.video}#t=0.5`} preload="metadata" muted playsInline tabIndex={-1} aria-hidden="true" />
+        : <b>{title}</b>}
+      <span className="al-play"><Play size={20} fill="currentColor" strokeWidth={0} aria-hidden="true" /></span>
+    </span>;
+  }
+  if (type === "video") {
+    return <span className="al-th al-th-doc" data-script="">
+      <span className="al-paper"><Live asset={asset} /></span>
+      <span className="al-note"><ScrollText size={14} strokeWidth={2.4} aria-hidden="true" />Script ready, not recorded yet</span>
+    </span>;
+  }
   if (type === "page") {
     return <span className="al-th al-th-page">
       <span className="al-win">
-        <span className="al-bar"><i /><i /><i /><em>{asset.campaignName}</em></span>
-        <span className="al-body"><small>{asset.brand || asset.campaignName}</small><b>{title}</b><Lines /></span>
+        <span className="al-bar"><i /><i /><i /><em>{title}</em></span>
+        <span className="al-view"><Live asset={asset} /></span>
       </span>
     </span>;
   }
-  return <span className="al-th al-th-doc">
-    <span className="al-paper"><small>{asset.kind ?? "Doc"}</small><b>{title}</b><Lines short={false} /><span className="al-code" /><i className="al-ln" data-short="" /></span>
-  </span>;
+  if (type === "email" || type === "template") {
+    return <span className="al-th al-th-email" data-template={type === "template" ? "" : undefined}>
+      <span className="al-sheet"><Live asset={asset} /></span>
+    </span>;
+  }
+  return <span className="al-th al-th-doc"><span className="al-paper"><Live asset={asset} /></span></span>;
 }
