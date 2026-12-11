@@ -1,7 +1,7 @@
 ---
 name: oma-campaigns
 description: Plan campaigns, provision paused teams, or activate a verified installation on request.
-version: 0.8.0
+version: 0.9.0
 author: Open Marketing Agency (OMA)
 license: MIT
 platforms: [linux, macos, windows]
@@ -40,8 +40,8 @@ From the default OMA profile, run campaign commands in `terminal` with the prefi
 | `install <id>` | Provision a legacy saved definition as a paused campaign. |
 | `configure <id>` | Fill missing routing on a verified installation; does not change its roster. |
 | `lifecycle <id> resumed` | Resume an installed campaign using its saved model. Does not verify connection access. If the tools changed since the plan was last reviewed, OMA queues one plan-review card for the orchestrator. |
-| `plan-tools <id>` | Read the campaign's tools, what changed since its plan was last reviewed, the plan and its flow, `tools_digest` and `plans_revision`. |
-| `plan-save <id> --reviewed <tools_digest> --revision <plans_revision>` | Save `{"plans": [...], "flow": {...}}` (or `{}` if both already fit, or `{"flow": {...}}` alone) from stdin and mark the plan reviewed for the current tools. New plans without a flow clear the old flow. Refuses if the tools or plan changed since `plan-tools`. |
+| `plan-tools <id>` | Read the campaign's tools, what changed since its plan was last reviewed, the goals, plan and flow, its `learnings`, recent changes, `tools_digest` and `plans_revision`. |
+| `plan-save <id> --reviewed <tools_digest> --revision <plans_revision> [--reason "..."]` | Save `{"goals": [...], "plans": [...], "flow": {...}}` (leave out what didn't change, or `{}` if everything fits) from stdin and mark the plan reviewed for the current tools. Changed goals or plans need `--reason`; OMA keeps what they replaced for the Console. Changes without a flow clear the old flow. Refuses if the tools, goals or plan changed since `plan-tools`. |
 
 | `scripts/plays.py` arguments | Purpose |
 | --- | --- |
@@ -94,6 +94,10 @@ Put this guidance in each campaign orchestrator's `SOUL.md`, following the orche
 
 When another campaign member completes a task, OMA creates a linked follow-up for the orchestrator, not a review-only task. Use the [completion follow-up instructions](../oma-agents/SKILL.md#completion-follow-ups) to turn the result into the next bounded action or an actionable human blocker without duplicating open work.
 
+## Learn and Adapt
+
+The orchestrator owns the campaign's goals and plan and revises them from evidence, with no review schedule. Every card OMA queues for it (completed work, blocked cards, changed tools, and the "Learn from new results" card OMA queues when the analyst saves results for a newer day) ends by asking it to follow [Learn and adapt](references/learn-and-adapt.md): record findings in the campaign's `learnings.md` and save revised goals or plans with `plan-save --reason`.
+
 ## Activate a Campaign
 
 Only when requested. Read back `status <id>` and verify the installation, board, and full team. Do not reinstall to extend the roster. Use the Console's start flow or `lifecycle <id> resumed`; a resume requires a saved model. Scope missing connections to the actions that need them and continue with available work; those actions run on the connected tools without waiting ([missing connections](channels/README.md#a-missing-connection-is-never-a-blocker)). If OMA refuses the start, report why and keep the next deliverable ready. Let OMA manage recurring work rather than creating a bypass.
@@ -103,7 +107,7 @@ Only when requested. Read back `status <id>` and verify the installation, board,
 - Campaign agents browse in OMA's Camofox browser (its `browser_*` tools) whenever their role has it: it keeps the role's sign-ins, passes most bot checks by itself, and is the tab a person sees in Approvals when a step needs them. A role with Camofox has no other browser: `browser_exec` (OMA's packaged Chromium, Chrome for Testing) is only for roles without Camofox. Agents never start the operator's installed browsers (Google Chrome, Safari, Edge, Brave, Firefox) from `terminal`: OMA blocks those commands, and each launch would interrupt the operator with a macOS keychain dialog.
 - The examples are not installable templates. A play's role list, cadence, and prerequisites are drafting inputs, not new campaign fields.
 - Editing goals or plans does not authorize running work or changing the installed roster or schedules.
-- After adding or removing an installed campaign's tools, revise the plan steps that depend on them with `plan-tools` and `plan-save` in the same turn, with a rewritten `flow`; change goals only when the user asks.
+- After adding or removing an installed campaign's tools, revise the plan steps and goals that depend on them with `plan-tools` and `plan-save` in the same turn, with a rewritten `flow`.
 - Neither a saved integration declaration nor successful read-only access proves write capability. Missing analytics limits what you can measure, not what you can write from verified facts.
 - Swipe-library copies are research evidence. Use cleared assets, obtain a cleared original independently, or make a new asset instead.
 

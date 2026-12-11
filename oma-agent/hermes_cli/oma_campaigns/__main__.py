@@ -23,6 +23,9 @@ def _analytics_home(campaign_id: str, *, write: bool) -> Path:
     home = get_default_hermes_root(home=profile).resolve()
     if not write and profile == home:
         return default_home()
+    # The team lead reads results to learn from them; only the analyst writes them.
+    if not write and profile == home / "profiles" / campaign_role_id(campaign_id, "orchestrator"):
+        return home
     if (profile.name != campaign_role_id(campaign_id, "analyst") or profile.parent != home / "profiles"
             or not analyst_profile(profile)):
         raise ValueError("Use the installed Analyst profile for this campaign.")
@@ -195,10 +198,12 @@ def main(argv=None) -> int:
     mode.add_argument("mode", choices=("yolo", "approve", "control"))
     commands.add_parser("plan-tools", help="Read the campaign's tools, what changed since its plan was reviewed, "
                         "and the plan").add_argument("id", nargs="?")
-    plan_save = commands.add_parser("plan-save", help="Save the reviewed plan from stdin ({\"plans\": [...], \"flow\": {...}} or {})")
+    plan_save = commands.add_parser("plan-save", help="Save the revised goals, plan and flow from stdin "
+                                    "({\"goals\": [...], \"plans\": [...], \"flow\": {...}} or {})")
     plan_save.add_argument("id", nargs="?")
     plan_save.add_argument("--reviewed", required=True, help="tools_digest from plan-tools")
     plan_save.add_argument("--revision", required=True, help="plans_revision from plan-tools")
+    plan_save.add_argument("--reason", help="What changed in the goals or plan, and the evidence for it")
     replies = commands.add_parser("replies", help="In approve mode, approve each reply (default) or send replies "
                                   "automatically once saved")
     replies.add_argument("id")
@@ -385,8 +390,8 @@ def main(argv=None) -> int:
                 try:
                     payload = json.loads(sys.stdin.read(128 * 1024))
                 except ValueError:
-                    raise ValueError('Supply {"plans": [...], "flow": {...}} or {} as JSON on stdin.') from None
-                result = save_plan(home, campaign_id, args.reviewed, args.revision, payload)
+                    raise ValueError('Supply {"goals": [...], "plans": [...], "flow": {...}} or {} as JSON on stdin.') from None
+                result = save_plan(home, campaign_id, args.reviewed, args.revision, payload, args.reason)
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
         writes = ("analytics-save", "analytics-collector-save", "analytics-collector-test", "analytics-collect")

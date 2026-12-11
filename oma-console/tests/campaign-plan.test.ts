@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { CampaignPlan } from "../components/campaign-plan";
+import { PlanRestore, type PlanChange } from "../components/plan-history";
 import { planStep, stepCount, stepParts } from "../lib/campaign-plan";
 
 const agents = ["pr__orchestrator", "pr__researcher", "pr__writer", "pr__publisher"];
@@ -83,6 +84,23 @@ test("hides the parts of the plan that weren't written", () => {
     campaign: { id: "pr", orchestrator: "", description: "", goals: [], plans: [], requiredIntegrations: [] },
     agentIds: [], original: null,
   }));
-  assert.doesNotMatch(html, /pln-callout|How it runs|The plan in full|>Tools</);
+  assert.doesNotMatch(html, /pln-callout|How it runs|The plan in full|>Tools<|pln-learned|pln-changes/);
   assert.match(html, /No plan saved yet/);
+});
+
+test("shows what the team lead learned and why it changed the plan, with Restore only where the plan is editable", () => {
+  const campaign = {
+    id: "pr", orchestrator: "pr__orchestrator", description: "", goals: ["Win trials"], plans: ["Write comparison pages"],
+    requiredIntegrations: [], learnings: "- Comparison pages convert **best**.",
+    planChanges: [{ at: "2026-12-11T05:00:00+00:00", reason: "Moved effort to comparison pages.", goals: ["Measure demand"], plans: ["Review evidence"] }],
+  };
+  const render = (restore?: (change: PlanChange) => void) => renderToStaticMarkup(createElement(PlanRestore, { value: restore },
+    createElement(CampaignPlan, { campaign, agentIds: agents, original: null })));
+  const html = render();
+  assert.match(html, /<h2 id="pln-learned">What the team lead learned<\/h2>/);
+  assert.match(html, /Comparison pages convert <strong>best<\/strong>\./);
+  assert.match(html, /<h2 id="pln-changes">Changes by the team lead<\/h2>/);
+  assert.match(html, /<time dateTime="2026-12-11T05:00:00\+00:00">[^<]+<\/time><p>Moved effort to comparison pages\.<\/p>/);
+  assert.doesNotMatch(html, />Restore</);
+  assert.match(render(() => {}), /<\/svg>Restore<\/button>/);
 });

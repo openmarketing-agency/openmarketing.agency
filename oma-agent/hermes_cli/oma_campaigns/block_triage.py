@@ -11,6 +11,7 @@ import sqlite3
 
 from hermes_cli import kanban_db
 from hermes_cli.oma_campaigns.board_team import board_team
+from hermes_cli.oma_campaigns.learning import LEARN_STEP
 
 TRIAGE_AUTHOR = "oma-block-triage"
 QUEUED_EVENT = "block_triage_queued"
@@ -89,6 +90,6 @@ def _create_triage(conn: sqlite3.Connection, task_id: str, assignee: str, orches
               "person must give, as a to-do with the finished content, adding a `kanban_comment` if it doesn't. "
               "Never ask for secrets. It then waits for the person; nobody re-checks it.\n\n"
               "Never unblock just to retry unchanged conditions, and don't block this card for a card's "
-              "blocker. Complete this card with one line per checked card: what you did and why."),
+              "blocker. Complete this card with one line per checked card: what you did and why. " + LEARN_STEP),
         assignee=orchestrator, created_by=TRIAGE_AUTHOR, workspace_kind="scratch",
     )

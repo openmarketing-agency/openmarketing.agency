@@ -48,7 +48,8 @@ def save(main, capsys, monkeypatch, payload):
     assert main(["plan-tools", "demo"]) == 0
     read = json.loads(capsys.readouterr().out)
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
-    code = main(["plan-save", "demo", "--reviewed", read["tools_digest"], "--revision", read["plans_revision"]])
+    code = main(["plan-save", "demo", "--reviewed", read["tools_digest"], "--revision", read["plans_revision"],
+                 "--reason", "Test revision."])
     captured = capsys.readouterr()
     return code, (json.loads(captured.out) if code == 0 else captured.err)
 

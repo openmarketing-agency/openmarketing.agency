@@ -5,6 +5,7 @@ import sqlite3
 from hermes_cli import kanban_db
 from hermes_cli.oma_campaigns.block_triage import TRIAGE_AUTHOR
 from hermes_cli.oma_campaigns.board_team import board_team
+from hermes_cli.oma_campaigns.learning import LEARN_STEP
 from hermes_cli.oma_campaigns.plan_flow_card import queue_flow_card
 
 _FOLLOW_UP_AUTHOR = "oma-completion-follow-up"
@@ -95,7 +96,7 @@ def _create_follow_up(conn: sqlite3.Connection, task_id: str, orchestrator: str)
               "A blocked \"Merge pull request\" card waits for the person; never unblock it on a timer, but when the "
               "GitHub tools show its pull request merged or closed, unblock it so the publisher records it. "
               "If nothing is due or existing work covers it, say why. Do not approve or send a publication here; "
-              "use the normal OMA publication workflow."),
+              "use the normal OMA publication workflow. " + LEARN_STEP),
         assignee=orchestrator, created_by=_FOLLOW_UP_AUTHOR, workspace_kind="scratch",
         parents=(task_id,), inherit_parent_notifications=False,
     )

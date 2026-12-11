@@ -478,7 +478,7 @@ def project(collection, source, directory, record_id=None, *, home):
         return {
             **record, "configuration": campaign_configuration(source), "playbookId": string(data.get("playbook")), "version": string(data.get("version")),
             "orchestrator": string(data.get("orchestrator")), "agentIds": strings(data.get("agents")),
-            "goals": strings(data.get("goals")), "plans": _campaign_plan_steps(data), **plan_flow.projection(data),
+            "goals": strings(data.get("goals")), "plans": _campaign_plan_steps(data), **plan_flow.projection(data, directory),
             **campaign_integrations(data),
             "board": string(data.get("kanban_board_name")) or string(data.get("kanban_board")),
             "installationState": installation, "model": model_name(data.get("model")),
@@ -518,7 +518,8 @@ def records(root):
                             try:
                                 with open_directory(record_id, directory) as record:
                                     source, _ = read_file(record)
-                                result[collection].append(project(collection, source, record, record_id, home=root.parent))
+                                    # Inside the block: the projection reads the record's other files through it.
+                                    result[collection].append(project(collection, source, record, record_id, home=root.parent))
                             except (OSError, WorkspaceError):
                                 skipped += 1
                 except FileNotFoundError:

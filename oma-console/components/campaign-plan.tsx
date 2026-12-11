@@ -9,6 +9,7 @@ import { FileText } from "lucide-react";
 import { objects } from "@/components/design-system";
 import { PlanDesign } from "@/components/plan-design";
 import { PlanFlowView } from "@/components/plan-flow";
+import { PlanHistory } from "@/components/plan-history";
 import { ToolLogo } from "@/components/tool-logo";
 import { MarkdownInline } from "@/components/workspace-document";
 import { flowAgents } from "@/lib/campaign-plan";
@@ -17,7 +18,8 @@ import type { SavedCampaign } from "@/lib/server/agent-workspace";
 import type { DocumentLayoutState } from "@/lib/server/document-layout";
 
 export function CampaignPlan({ campaign, agentIds, original, planLayout }: {
-  campaign: Pick<SavedCampaign, "id" | "description" | "goals" | "plans" | "orchestrator" | "requiredIntegrations" | "flow">;
+  campaign: Pick<SavedCampaign, "id" | "description" | "goals" | "plans" | "orchestrator" | "requiredIntegrations" | "flow">
+    & Partial<Pick<SavedCampaign, "learnings" | "planChanges">>;
   /** The campaign's agents, which the steps name by role. */
   agentIds: string[];
   /** The goals and steps exactly as written, shown beside the plan. */
@@ -88,6 +90,7 @@ export function CampaignPlan({ campaign, agentIds, original, planLayout }: {
             </ul>
           </section>
         )}
+        <PlanHistory learnings={campaign.learnings} changes={campaign.planChanges} />
         {!campaign.description && !campaign.goals.length && !campaign.plans.length && (
           <p className="pln-empty">No plan saved yet. Use Edit plan to add goals and steps.</p>
         )}

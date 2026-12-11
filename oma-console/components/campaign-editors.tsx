@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "lucide-react";
 import { saveCampaignPlanAction, syncCampaignAgentsAction } from "@/app/actions/workspace";
 import type { CampaignConfigurationResult, SavedCampaign } from "@/lib/server/agent-workspace";
 import { Cushion } from "@/components/design-system";
+import { PlanRestore, type PlanChange } from "@/components/plan-history";
 
 function SaveMessage({ result }: { result: CampaignConfigurationResult }) {
   if (result.error) return <p className="ds-problem" role="alert">{result.error}</p>;
@@ -116,8 +117,10 @@ function PlanList({ name, label, item, hint, ordered, rows, onChange, nextId }: 
   );
 }
 
-function PlanForm({ campaign, revision, action, pending, error, onCancel }: {
+function PlanForm({ campaign, revision, action, pending, error, onCancel, restoring }: {
   campaign: SavedCampaign; revision: string; action: (form: FormData) => void; pending: boolean; error?: string; onCancel: () => void;
+  /** A team lead change whose replaced goals and steps the editor opens with, for the person to review and save. */
+  restoring?: PlanChange;
 }) {
   // Row IDs only need to be unique within a list; saved items take the first IDs and new rows count up after them.
   const counter = useRef(maxPlanItems);
@@ -127,8 +130,8 @@ function PlanForm({ campaign, revision, action, pending, error, onCancel }: {
   const [baseRevision] = useState(revision);
   const [name, setName] = useState(campaign.name);
   const [description, setDescription] = useState(campaign.description);
-  const [goals, setGoals] = useState(() => toRows(campaign.goals));
-  const [plans, setPlans] = useState(() => toRows(campaign.plans));
+  const [goals, setGoals] = useState(() => toRows(restoring?.goals ?? campaign.goals));
+  const [plans, setPlans] = useState(() => toRows(restoring?.plans ?? campaign.plans));
   const dirty = name !== campaign.name || description !== campaign.description
     || !sameItems(goals, campaign.goals) || !sameItems(plans, campaign.plans);
 
@@ -144,8 +147,10 @@ function PlanForm({ campaign, revision, action, pending, error, onCancel }: {
       onKeyDown={(event) => { if (event.key === "Escape" && !dirty && !pending) onCancel(); }}>
       <input type="hidden" name="revision" value={baseRevision} />
       <header className="campaign-plan-form-heading">
-        <h2 id="campaign-plan-form-heading">Edit plan</h2>
-        <p>Goals describe the outcomes agents work toward. Steps are the order they follow. Both support Markdown such as **bold** and links.</p>
+        <h2 id="campaign-plan-form-heading">{restoring ? "Restore an earlier plan" : "Edit plan"}</h2>
+        <p>{restoring
+          ? `These are the goals and steps the team lead replaced on ${new Date(restoring.at).toLocaleDateString()}. Review them, then save to restore them.`
+          : "Goals describe the outcomes agents work toward. Steps are the order they follow. Both support Markdown such as **bold** and links."}</p>
       </header>
       <fieldset disabled={pending} className="campaign-plan-fields">
         <section className="campaign-plan-details" aria-label="Campaign details">
@@ -178,24 +183,27 @@ export function CampaignPlanEditor({ campaign, revision, children }: {
   campaign: SavedCampaign; revision: string; children?: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
+  const [restoring, setRestoring] = useState<PlanChange>();
   const [notice, setNotice] = useState<string>();
   const [result, action, pending] = useActionState(async (previous: CampaignConfigurationResult, form: FormData) => {
     const next = await saveCampaignPlanAction(campaign.id, previous, form);
     if (!next.error) {
       setEditing(false);
+      setRestoring(undefined);
       setNotice(next.staged ? "Plan saved. Agents get it on first start." : "Plan saved and synced to the agents.");
     }
     return next;
   }, {});
+  const edit = (change?: PlanChange) => { setNotice(undefined); setRestoring(change); setEditing(true); };
 
   if (editing) {
-    return <PlanForm campaign={campaign} revision={revision} action={action} pending={pending}
-      error={result.error} onCancel={() => setEditing(false)} />;
+    return <PlanForm campaign={campaign} revision={revision} action={action} pending={pending} restoring={restoring}
+      error={result.error} onCancel={() => { setEditing(false); setRestoring(undefined); }} />;
   }
   return <>
-    {children}
+    <PlanRestore value={edit}>{children}</PlanRestore>
     <div className="pln-btns">
-      <Cushion type="button" size="control" onClick={() => { setNotice(undefined); setEditing(true); }}>
+      <Cushion type="button" size="control" onClick={() => edit()}>
         <Pencil size={15} strokeWidth={2.4} aria-hidden="true" />Edit plan
       </Cushion>
       {notice && <p className="ds-saved" role="status">{notice}</p>}
