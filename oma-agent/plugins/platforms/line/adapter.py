@@ -6,6 +6,10 @@
   delivers the cached answer (PENDING → READY → DELIVERED, ERROR on cancel). Mid-turn
   progress/status sends (``_interim_send`` metadata / busy-ack prefixes) bypass the cache;
   a stale or vanished mapping falls through to a live wire send (#106446).
+* Reply buttons (``attach_reply_buttons``): LINE cannot edit a sent message, so they come as a Template
+  Buttons card after the reply (one push, or on the slow answer's free token). Each postback's data is
+  ``rb:`` + JSON with the card's full labels, so a tap needs no memory; a tap shows its label as the
+  tapper's message (``displayText``) and the card stays as it is.
 * Three allowlists (users U…, groups C…, rooms R…); ``LINE_ALLOW_ALL_USERS`` is dev-only.
 * Media via public HTTPS only: local files served under ``/line/media/<token>/<name>``
   (allowed-roots guard); ``LINE_PUBLIC_URL`` overrides host:port behind tunnels/wildcards.
@@ -36,16 +40,17 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from urllib.parse import quote as _urlquote
 
 from agent.i18n import t
+from gateway import reply_buttons
 from gateway.platforms._shared import (
     get_scoped_secret as _get_scoped_secret, secrets_match, seed_extra_from_env as _seed_extra_from_env, send_error
 )
 from gateway.platforms.base import (
     gateway_trust_env, BasePlatformAdapter, SendResult, describe_proxy_error, env_proxy_for_redaction,
     cache_audio_from_bytes_async, cache_document_from_bytes_async, cache_image_from_bytes_async,
-    cache_video_from_bytes_async,
+    cache_video_from_bytes_async, fit_prefix, utf16_len,
 )
 from gateway.platforms.helpers import MessageDeduplicator, cancel_task
-from gateway.platforms.event import MessageEvent, MessageType
+from gateway.platforms.event import MessageEvent, MessageType, SessionSource
 from gateway.config import Platform
 
 logger = logging.getLogger(__name__)
@@ -76,6 +81,11 @@ DEFAULT_BUTTON_LABEL_KEY = "platform.line.pending.button_label"  # LINE caps pos
 DEFAULT_DELIVERED_TEXT_KEY = "platform.line.pending.delivered"
 DEFAULT_INTERRUPTED_TEXT_KEY = "platform.line.pending.interrupted"
 DEFAULT_EXPIRED_TEXT_KEY = "platform.line.pending.expired"
+REPLY_BUTTON_PREFIX = "rb:"  # postback data of reply buttons; the slow-answer button's data is plain JSON
+REPLY_BUTTONS_TEXT = "👉"  # a buttons card must have text; its buttons say the rest
+LINE_TEMPLATE_MAX_ACTIONS = 4
+LINE_ACTION_LABEL_MAX = 20  # characters on a button; counted in UTF-16 units, the stricter reading
+LINE_POSTBACK_DATA_MAX = 300
 MEDIA_TOKEN_TTL_SECONDS = 1800  # 30 minutes; LINE caches the URL aggressively
 LINE_IMAGE_MAX_BYTES = 10 * 1024 * 1024  # 10 MB per LINE docs
 LINE_AV_MAX_BYTES = 200 * 1024 * 1024  # 200 MB for voice/video
@@ -161,6 +171,7 @@ class _CacheEntry:
     state: State
     chat_id: str
     payload: Any = None
+    reply_buttons: Optional[dict[str, Any]] = None  # card delivered after the answer (``attach_reply_buttons``)
 
 
 class RequestCache:
@@ -303,6 +314,48 @@ def build_postback_button_message(text: str, button_label: str, request_id: str)
         "data": json.dumps({"action": "show_response", "request_id": request_id}),
         "displayText": button_label[:300] or t(DEFAULT_BUTTON_LABEL_KEY)[:300]}
     return {"type": "template", "altText": alt, "template": {"type": "buttons", "text": truncated, "actions": [action]}}
+
+
+def _fit_action_label(label: str) -> str:
+    """*label* within LINE's 20 characters on a button, ending in "…" when cut. The tap still sends all of it."""
+    if utf16_len(label) <= LINE_ACTION_LABEL_MAX:
+        return label
+    return fit_prefix(label, LINE_ACTION_LABEL_MAX - 1, utf16_len, "").rstrip() + "…"
+
+
+def _reply_button_data(card_id: str, labels: list[str], index: int) -> str:
+    """Postback data of button *index*: ``rb:`` and JSON of the card id ``m``, the index ``i`` and the card's labels
+    ``l``, so a tap needs nothing kept in memory. Past LINE's 300 characters, ``l`` keeps the tapped label only."""
+    for kept, at in ((labels, index), ([labels[index]], 0)):
+        data = REPLY_BUTTON_PREFIX + json.dumps({"m": card_id, "i": at, "l": kept}, ensure_ascii=False,
+                                                separators=(",", ":"))
+        if utf16_len(data) <= LINE_POSTBACK_DATA_MAX:
+            break
+    return data
+
+
+def build_reply_buttons_message(labels: list[str], card_id: str) -> dict[str, Any]:
+    """Template Buttons card for reply buttons, one postback per label. A tap shows the full label as the tapper's
+    message (``displayText``) and sends it in the data; a label past 20 characters is cut on its button only."""
+    labels = labels[:LINE_TEMPLATE_MAX_ACTIONS]
+    actions = [{"type": "postback", "label": _fit_action_label(label), "data": _reply_button_data(card_id, labels, i),
+                "displayText": label} for i, label in enumerate(labels)]
+    return {"type": "template", "altText": reply_buttons.as_text(labels),
+            "template": {"type": "buttons", "text": REPLY_BUTTONS_TEXT, "actions": actions}}
+
+
+def parse_reply_button_data(data: str) -> Optional[tuple[str, str, list[str]]]:
+    """``(card id, tapped label, the card's labels)`` from a reply button's postback data; None when malformed."""
+    try:
+        card = json.loads(data.removeprefix(REPLY_BUTTON_PREFIX))
+        card_id, index, labels = card["m"], card["i"], card["l"]
+    except (ValueError, TypeError, KeyError):
+        return None
+    if not (isinstance(card_id, str) and card_id and isinstance(labels, list) and labels
+            and all(isinstance(label, str) and label for label in labels)
+            and type(index) is int and 0 <= index < len(labels)):
+        return None
+    return card_id, labels[index], labels
 
 
 # Gateway busy-ack prefixes (interrupting / queued / steered / background review / working
@@ -535,7 +588,11 @@ class LineAdapter(BasePlatformAdapter):
         if event_type == "message":
             await self._handle_message_event(event)
         elif event_type == "postback":
-            await self._handle_postback_event(event)
+            data = (event.get("postback") or {}).get("data")
+            if isinstance(data, str) and data.startswith(REPLY_BUTTON_PREFIX):
+                await self._handle_reply_button_tap(event, data)
+            else:
+                await self._handle_postback_event(event)
         elif event_type in _LIFECYCLE_EVENTS:
             logger.info("LINE: lifecycle event %s from %s", event_type, source)
         else:
@@ -545,9 +602,7 @@ class LineAdapter(BasePlatformAdapter):
         msg = event.get("message") or {}
         msg_type, message_id = msg.get("type", ""), msg.get("id", "")
         reply_token = event.get("replyToken", "")
-        source = event.get("source") or {}
-        chat_id, chat_type = _resolve_chat(source)
-        user_id = source.get("userId", "") or chat_id
+        chat_id, chat_type = _resolve_chat(event.get("source") or {})
         if chat_id and reply_token:  # stash the reply token for outbound use
             self._reply_tokens[chat_id] = (reply_token, time.time() + LINE_REPLY_TOKEN_TTL_SECONDS)
         media_urls: list[str] = []
@@ -568,16 +623,24 @@ class LineAdapter(BasePlatformAdapter):
             text = f"[unsupported message type: {msg_type}]"
         if chat_type == "dm" and self._client:  # best-effort typing indicator (DM only)
             asyncio.create_task(self._client.loading(chat_id))
-        source_obj = self.build_source(
-            chat_id=chat_id, chat_type=chat_type, user_id=user_id, user_name=user_id, chat_name=chat_id,
-            message_id=message_id)
         await self.handle_message(MessageEvent(
-            text=text, message_type=_LINE_MESSAGE_TYPES.get(msg_type, MessageType.TEXT), source=source_obj,
-            raw_message=event, message_id=message_id, media_urls=media_urls, media_types=media_types))
+            text=text, message_type=_LINE_MESSAGE_TYPES.get(msg_type, MessageType.TEXT),
+            source=self._session_source(event, message_id), raw_message=event, message_id=message_id,
+            media_urls=media_urls, media_types=media_types))
+
+    def _session_source(self, event: dict[str, Any], message_id: str) -> SessionSource:
+        """The source of an inbound LINE event: its chat, and the person in it (the chat when LINE leaves them out).
+        Messages and reply-button taps share it, so a tap lands in the session of that person's messages."""
+        line_source = event.get("source") or {}
+        chat_id, chat_type = _resolve_chat(line_source)
+        user_id = line_source.get("userId", "") or chat_id
+        return self.build_source(chat_id=chat_id, chat_type=chat_type, user_id=user_id, user_name=user_id,
+                                 chat_name=chat_id, message_id=message_id)
 
     async def _handle_postback_event(self, event: dict[str, Any]) -> None:
-        """User tapped the slow-LLM postback button — deliver the cached payload. READY replies (push
-        fallback) and ERROR replies settle the entry; DELIVERED / PENDING just re-issue their notice."""
+        """User tapped the slow-LLM postback button — deliver the cached payload, then its reply buttons card if
+        any. READY replies (push fallback) and ERROR replies settle the entry; DELIVERED / PENDING just re-issue
+        their notice."""
         reply_token = event.get("replyToken", "")
         chat_id, _ = _resolve_chat(event.get("source") or {})
         try:
@@ -605,13 +668,14 @@ class LineAdapter(BasePlatformAdapter):
             except Exception as exc:
                 logger.debug("LINE: postback expired-notice reply failed: %s", exc)
             return
-        state = entry.state
+        state, card = entry.state, entry.reply_buttons
         if state is State.READY:
-            messages = _text_messages(str(entry.payload or ""))
+            messages = _text_messages(str(entry.payload or "")) + ([card] if card else [])
         elif state is State.ERROR:
             messages = [_text_message(str(entry.payload or self.interrupted_text))]
         else:
             messages = [_text_message(self.delivered_text if state is State.DELIVERED else self.pending_text)]
+        messages, overflow = messages[:LINE_MAX_MESSAGES_PER_CALL], messages[LINE_MAX_MESSAGES_PER_CALL:]
         try:
             await self._client.reply(reply_token, messages)
         except Exception as exc:
@@ -628,6 +692,46 @@ class LineAdapter(BasePlatformAdapter):
         if state in (State.READY, State.ERROR):
             self._cache.mark_delivered(request_id)
             self._pending_buttons.pop(chat_id, None)
+        if state is State.READY and entry.reply_buttons is not card:  # attached while the answer was on its way
+            overflow.append(entry.reply_buttons)
+        if overflow:  # the reply token is spent
+            try:
+                await self._client.push(chat_id, overflow)
+            except Exception as exc:
+                logger.warning("LINE: reply buttons after the cached answer failed: %s", exc)
+
+    async def attach_reply_buttons(self, chat_id: str, result: SendResult, labels: list[str],
+                                   metadata: Optional[dict[str, Any]] = None) -> None:
+        """Show ``labels`` (see ``gateway.reply_buttons``) as a buttons card after the reply in *result*. LINE cannot
+        edit a sent message, so the card is a message of its own: one push, or, when the reply waits behind the
+        slow-answer button, part of the tap that delivers it (free). LINE has no threads, so *metadata* is unused."""
+        if not self._client:
+            raise RuntimeError("LINE adapter not connected")
+        card = build_reply_buttons_message(labels, secrets.token_hex(4))
+        entry = self._cache.get(result.message_id or "")
+        if entry is not None and entry.chat_id == chat_id and entry.state is State.READY:
+            entry.reply_buttons = card
+            return
+        sent = await self._send_messages(chat_id, [card])
+        if not sent.success:
+            raise RuntimeError(f"LINE could not send the reply buttons: {sent.error}")
+
+    async def _handle_reply_button_tap(self, event: dict[str, Any], data: str) -> None:
+        """``rb:`` postback: a reply button. LINE has shown its label as the tapper's message and keeps the card as
+        it is; the label becomes the tapper's next message, a reply to the card, and the answer goes out on the
+        tap's free reply token. The webhook's 200 is LINE's only acknowledgement; malformed data gets nothing more."""
+        tap = parse_reply_button_data(data)
+        chat_id, _ = _resolve_chat(event.get("source") or {})
+        if tap is None or not chat_id:
+            logger.debug("LINE: ignoring reply button data %r", data[:80])
+            return
+        card_id, label, labels = tap
+        if reply_token := event.get("replyToken", ""):
+            self._reply_tokens[chat_id] = (reply_token, time.time() + LINE_REPLY_TOKEN_TTL_SECONDS)
+        tap_id = event.get("webhookEventId") or uuid.uuid4().hex
+        await self.handle_message(self.reply_button_event(
+            self._session_source(event, tap_id), label, tapped_message_id=card_id,
+            tapped_text=reply_buttons.as_text(labels), tap_id=tap_id))
 
     async def _download_media(
         self, message_id: str, msg_type: str, *, filename: Optional[str] = None) -> tuple[Optional[str], str]:
