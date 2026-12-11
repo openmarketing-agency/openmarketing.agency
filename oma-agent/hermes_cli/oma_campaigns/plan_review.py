@@ -1,7 +1,9 @@
-"""Keep a campaign's plan in step with its tools.
+"""Keep a campaign's goals and plan in step with its tools and what the team learns.
 
 The campaign records the tools ({id: source}) its plan was last reviewed against. A resume after they
 change queues one review card for the orchestrator; ``plan-tools`` and ``plan-save`` are its read and write.
+The orchestrator also revises the goals and plan with ``plan-save`` whenever evidence calls for it
+(``learning.LEARN_STEP``); each such revision states its reason and keeps what it replaced.
 """
 
 from datetime import UTC, datetime
@@ -16,6 +18,7 @@ from hermes_cli.kanban_db_connect import connect_closing
 from hermes_cli.oma_campaigns.connection_state import PLAN_TOOLS, PLAN_TOOLS_AT, effective_sources, plan_review_fields
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _install_lock
 from hermes_cli.oma_campaigns.integrations import integration_catalog
+from hermes_cli.oma_campaigns.learning import LEARN_STEP, LEARNINGS_FILE, learnings, plan_changes, record_plan_change
 from hermes_cli.oma_campaigns.plan_flow_card import ask_for_flow
 from hermes_cli.oma_campaigns.schema import retired_flow, retired_flow_field, validate_record
 from hermes_cli.oma_campaigns.source import read_mapping
@@ -23,11 +26,18 @@ from hermes_cli.oma_campaigns.source import read_mapping
 AUTHOR = "oma-plan-tools"
 CLI = "hermes --run-module hermes_cli.oma_campaigns"
 _CLOSED = {"done", "archived"}
-_MAX_STEPS, _MAX_STEP = 32, 2000
+_MAX_ITEMS, _MAX_ITEM = 32, 2000
+_MAX_REASON = 1000
+_SHOWN_CHANGES = 5
 
 
 def _digest(value: object) -> str:
     return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _revision(config: dict) -> str:
+    """Covers goals and plans, so a person's edit between plan-tools and plan-save is never overwritten."""
+    return _digest([config.get("goals", []), config.get("plans", [])])
 
 
 def tool_changes(campaign: dict) -> dict:
@@ -59,13 +69,14 @@ def _card_body(changes: dict) -> str:
         "3. Rewrite only the plan steps a changed tool affects: use a newly added tool where it serves the step, "
         "and move a step that relied on a removed or unusable tool to a native fallback, or drop it. Leave the "
         "other steps as they are.",
-        "4. Don't edit the goals. If a goal can no longer be reached or measured with these tools, propose the "
-        "change on one Blocked card (`kanban_block` with `needs_input`) for a person to decide.",
+        "4. Retarget a goal these tools can no longer reach or measure, or one they now make reachable.",
         "5. Move open cards that rely on a removed tool to the fallback, or close them with the reason.",
-        f"6. Write `{{\"plans\": [...], \"flow\": {{...}}}}` with the full revised plan and its rewritten flow "
-        "(or `{}` if both already fit) to a file, then "
-        f"run `{CLI} plan-save --reviewed <tools_digest> --revision <plans_revision> < <file>` with the values "
-        "from plan-tools. If it says the tools or the plan changed, run plan-tools again and redo the review.",
+        '6. Write `{"plans": [...], "flow": {...}}` with the full revised plan and its rewritten flow (add '
+        '`"goals": [...]` when you changed them, or `{}` if everything already fits) to a file, then run '
+        f'`{CLI} plan-save --reviewed <tools_digest> --revision <plans_revision> --reason "<what changed and why>" '
+        "< <file>` with the values from plan-tools. If it says the tools or the plan changed, run plan-tools again "
+        "and redo the review.",
+        LEARN_STEP,
         "Reply with the steps you changed and why.",
     ])
 
@@ -101,7 +112,7 @@ def _campaign(home: Path, campaign_id: str) -> tuple[Path, dict]:
 
 
 def plan_tools(home: Path, campaign_id: str) -> dict:
-    _, config = _campaign(home, campaign_id)
+    path, config = _campaign(home, campaign_id)
     names = integration_catalog()
     sources = effective_sources(config)
     return {
@@ -113,20 +124,30 @@ def plan_tools(home: Path, campaign_id: str) -> dict:
         "changes": tool_changes(config) if PLAN_TOOLS in config else None,
         "goals": config.get("goals", []),
         "plans": config.get("plans", []),
-        "plans_revision": _digest(config.get("plans", [])),
+        "plans_revision": _revision(config),
         "flow": None if retired_flow(config.get("flow")) else config.get("flow"),
+        "learnings_path": str(path.parent / LEARNINGS_FILE),
+        "learnings": learnings(path.parent),
+        "recent_changes": [{"at": change.get("at"), "reason": change.get("reason")}
+                           for change in plan_changes(path.parent)[:_SHOWN_CHANGES]],
     }
 
 
-def _revised(payload: object) -> tuple[list[str] | None, dict | None]:
-    if not isinstance(payload, dict) or set(payload) - {"plans", "flow"}:
-        raise ValueError('Supply {"plans": [...], "flow": {...}} with the full revised plan and its flow, or {} if it already fits.')
-    plans = payload.get("plans")
-    if plans is not None and not (
-        isinstance(plans, list) and len(plans) <= _MAX_STEPS
-        and all(isinstance(step, str) and step.strip() and len(step) <= _MAX_STEP for step in plans)
+def _items(payload: dict, key: str) -> list[str] | None:
+    items = payload.get(key)
+    if items is not None and not (
+        isinstance(items, list) and len(items) <= _MAX_ITEMS
+        and all(isinstance(item, str) and item.strip() and len(item) <= _MAX_ITEM for item in items)
     ):
-        raise ValueError(f"plans must be a list of at most {_MAX_STEPS} non-empty steps of up to {_MAX_STEP} characters.")
+        raise ValueError(f"{key} must be a list of at most {_MAX_ITEMS} non-empty items of up to {_MAX_ITEM} characters.")
+    return items
+
+
+def _revised(payload: object) -> tuple[list[str] | None, list[str] | None, dict | None]:
+    if not isinstance(payload, dict) or set(payload) - {"goals", "plans", "flow"}:
+        raise ValueError('Supply {"goals": [...], "plans": [...], "flow": {...}} with the full revised goals, plan '
+                         "and flow (leave out what you didn't change), or {} if everything already fits.")
+    goals, plans = _items(payload, "goals"), _items(payload, "plans")
     flow = payload.get("flow")
     if flow is not None and not isinstance(flow, dict):
         raise ValueError("flow must be an object; see the plan flow format in the oma-campaigns skill.")
@@ -134,31 +155,43 @@ def _revised(payload: object) -> tuple[list[str] | None, dict | None]:
         raise ValueError(f"invalid OMA campaign {field} (additionalProperties): a flow has no phases; it is a few "
                          "`steps` (the campaign's main loop), each with a title, one line of text, an agent and a "
                          "tool or glyph, then the one-sentence goal.")
-    return plans, flow
+    return goals, plans, flow
 
 
-def save_plan(home: Path, campaign_id: str, reviewed: str, revision: str, payload: object) -> dict:
-    """Save the reviewed plan and its flow, and mark it reviewed against the tools read by ``plan-tools``.
+def save_plan(home: Path, campaign_id: str, reviewed: str, revision: str, payload: object,
+              reason: str | None = None) -> dict:
+    """Save the revised goals, plan and flow, and mark the plan reviewed against the tools read by ``plan-tools``.
 
-    A plan whose steps change without a new flow loses its old flow, which no longer summarises it.
+    Changed goals or plan steps need a reason; the change log keeps it with what they replaced. Goals or steps that
+    change without a new flow lose the old flow, which no longer summarises them.
     """
-    plans, flow = _revised(payload)
+    goals, plans, flow = _revised(payload)
+    reason = (reason or "").strip()
+    if len(reason) > _MAX_REASON:
+        raise ValueError(f"Keep the reason under {_MAX_REASON} characters.")
     path = _campaign_config_path(_campaigns_dir(home), campaign_id)
     with _install_lock(path):
         _, config = _campaign(home, campaign_id)
         if _digest(effective_sources(config)) != reviewed:
             raise ValueError("The campaign's tools changed since plan-tools. Run plan-tools again and redo the review.")
-        if _digest(config.get("plans", [])) != revision:
+        if _revision(config) != revision:
             raise ValueError("The plan changed since plan-tools. Run plan-tools again and redo the review.")
-        updated = {**config, **({"plans": plans} if plans is not None else {}),
-                   **({"flow": flow} if flow is not None else {}), **plan_review_fields(config, datetime.now(UTC))}
-        if flow is None and plans is not None and plans != config.get("plans"):
+        changed = {key: value for key, value in (("goals", goals), ("plans", plans))
+                   if value is not None and value != config.get(key, [])}
+        if changed and not reason:
+            raise ValueError('Changing the goals or plan needs --reason "<what you changed and the evidence for it>".')
+        updated = {**config, **changed, **({"flow": flow} if flow is not None else {}),
+                   **plan_review_fields(config, datetime.now(UTC))}
+        if flow is None and changed:
             updated.pop("flow", None)
         validate_record("campaign", updated, path)
         # Replace, not merge: tools dropped since the last review leave the reviewed mapping.
         atomic_config_replace(path, updated)
+        if changed:
+            record_plan_change(path.parent, reason, config)
     board = updated.get("kanban_board")
     if "flow" in config and "flow" not in updated and updated.get("installation_state") == "installed" and board:
         ask_for_flow(home, updated, board)
-    return {"campaign_id": campaign_id, "plans_saved": plans is not None, "flow_saved": flow is not None,
-            "flow_cleared": "flow" in config and "flow" not in updated, "reviewed_at": updated[PLAN_TOOLS_AT]}
+    return {"campaign_id": campaign_id, "goals_saved": "goals" in changed, "plans_saved": plans is not None,
+            "flow_saved": flow is not None, "flow_cleared": "flow" in config and "flow" not in updated,
+            "reviewed_at": updated[PLAN_TOOLS_AT]}

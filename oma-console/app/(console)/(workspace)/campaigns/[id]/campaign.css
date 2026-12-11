@@ -1361,6 +1361,14 @@
 .pln-tool-letter { font-size: 12px; font-weight: 800; color: var(--ds-ink); }
 .pln-empty { margin: 0; color: var(--ds-muted); font-size: 14px; }
 .pln-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 20px; }
+/* What the team lead learned, and each revision it made, newest first. */
+.pln-learned { font-size: 15px; }
+.pln-changes { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.pln-changes li { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; align-items: baseline; gap: 4px 16px; }
+.pln-changes time { color: var(--ds-muted); font-size: 14px; font-weight: 700; }
+.pln-changes p { margin: 0; color: var(--ds-body); font-size: 15px; line-height: 1.5; }
+.pln-changes button { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 640px) { .pln-changes li { grid-template-columns: minmax(0, 1fr); } }
 
 /* The original text: a white card beside the plan, holding the goals and steps as written. */
 .pln-src {

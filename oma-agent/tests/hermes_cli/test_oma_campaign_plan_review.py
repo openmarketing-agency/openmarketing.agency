@@ -109,6 +109,9 @@ def test_plan_save_marks_the_review_and_refuses_stale_reads(campaign, capsys, mo
     assert code == 1 and "non-empty" in error
 
     code, saved = run(main, capsys, *args, stdin='{"plans": ["Post updates in Slack"]}', monkeypatch=monkeypatch)
+    assert code == 1 and "--reason" in saved
+    code, saved = run(main, capsys, *args, "--reason", "Gmail was replaced by Slack.",
+                      stdin='{"plans": ["Post updates in Slack"]}', monkeypatch=monkeypatch)
     assert code == 0 and saved["plans_saved"]
     record = read_mapping(path)
     assert record["plans"] == ["Post updates in Slack"] and record["plan_tools_reviewed"] == {"slack": None}

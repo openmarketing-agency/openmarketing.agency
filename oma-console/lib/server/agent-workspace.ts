@@ -127,6 +127,10 @@ const campaign = record.extend({
   goals: strings, plans: strings, board: z.string(),
   /** The plan's short flow, as the team lead saved it; read with `readSavedPlanFlow`, which refuses a malformed one. */
   flow: z.unknown().optional(),
+  /** What the team lead learned running the campaign: its `learnings.md`, as Markdown. */
+  learnings: z.string().optional(),
+  /** The team lead's revisions, newest first: when, why, and the goals and plan each one replaced. */
+  planChanges: z.array(z.object({ at: z.string(), reason: z.string(), goals: strings, plans: strings })).optional(),
   integrationConfigInvalid: z.boolean().optional(),
   requiredIntegrations: z.array(campaignIntegration).optional(),
   integrationCategories: strings.optional(),
