@@ -1414,10 +1414,12 @@ def _run_review_in_thread(
             # every successful action the fork DID complete before the crash. Coerce an exception into an
             # empty actions list so the partial valid actions from earlier in the messages are returned
             # instead.
-            actions = summarize_background_review_actions(
-                st.review_messages, messages_snapshot,
-                notification_mode=getattr(agent, "memory_notifications", "on"),
-            )
+            mode = getattr(agent, "memory_notifications", "on")
+            # A review the person asked for (/refine, /review) always says what it did, even where the
+            # automatic review's line is off (the default in OMA's chat apps).
+            if explicit and str(mode).lower() == "off":
+                mode = "on"
+            actions = summarize_background_review_actions(st.review_messages, messages_snapshot, notification_mode=mode)
         except Exception as e:
             logger.warning(
                 "summarize_background_review_actions returned partial results "

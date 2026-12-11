@@ -94,6 +94,10 @@ jobs:
           tests/hermes_cli/test_oma_channels.py
           tests/hermes_cli/test_oma_maintenance.py
           tests/hermes_cli/test_kanban_block_kinds.py
+          tests/gateway/test_display_null_turn_wiring.py
+          tests/gateway/test_first_contact_sethome_nudge.py
+          tests/gateway/test_delivery_flood_invariants.py
+          tests/agent/test_background_review.py
 
   native-artifacts:
     # Manual native packaging and lifecycle validation; temporarily Linux amd64 only.

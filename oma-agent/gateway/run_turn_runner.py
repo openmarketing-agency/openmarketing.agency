@@ -581,13 +581,12 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
                 pdc = getattr(ctx._status_adapter, "_post_delivery_callbacks", None)
                 if pdc is not None:
                     pdc[ctx.session_key] = bg_release
-        # display.memory_notifications: off | on (generic "💾 Memory updated", default) | verbose.
-        # `display:` present-but-null yields None, not the {} default (same `or {}` guard as
-        # display_config.py / runtime_footer.py).
-        mem_notif = (ctx.user_config.get("display") or {}).get("memory_notifications")
-        if isinstance(mem_notif, bool):
-            mem_notif = "on" if mem_notif else "off"
-        agent.memory_notifications = str(mem_notif).lower() if mem_notif else "on"
+        # display.memory_notifications: off | on (generic "💾 Memory updated") | verbose, per platform
+        # (display.platforms.<platform>.memory_notifications). The review's line is the agent's own
+        # upkeep, so OMA's chat apps leave it out unless the operator turns it on.
+        from gateway.display_config import resolve_display_setting
+        platform_key = str(getattr(ctx.source.platform, "value", ctx.source.platform) or "")
+        agent.memory_notifications = resolve_display_setting(ctx.user_config, platform_key, "memory_notifications", "on")
         agent.clarify_callback = self._clarify_callback_sync
         from gateway.run_turn_runner_clarify_delivery import clarify_context_sink
         agent.clarify_context_callback = None if want_interim_messages else clarify_context_sink(self)

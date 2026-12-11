@@ -374,19 +374,24 @@ After a turn, the background self-improvement review may quietly save a memory
 or update a skill. This is Hermes' consent-aware learning loop: repeated
 corrections and durable workflow lessons become compact memory entries or
 procedural skills, while `write_approval` can stage those writes for review
-before they affect future sessions. By default it surfaces a short
-`💾 Memory updated` line in chat so you know it happened. Control how chatty
-that is:
+before they affect future sessions. In OMA, chat apps (Telegram, Discord, Slack,
+WhatsApp, Signal, Google Chat and the others) do not show this line by default:
+they show the reply only. The OMA Console and the terminal show a short
+`💾 Memory updated` line so you know it happened. A `/refine` or `/review` that
+you run always reports what it did. Control how chatty the line is:
 
 ```yaml
 display:
-  memory_notifications: on    # off | on (default) | verbose
+  memory_notifications: on    # off | on | verbose — for every surface
+  platforms:
+    telegram:
+      memory_notifications: on    # or for one chat app only
 ```
 
 | Value | Behaviour |
 |-------|-----------|
-| `off` | No chat notification. The review still runs and still writes — you just don't see a line for it. |
-| `on` (default) | Generic line, e.g. `💾 Memory updated`, `💾 Skill 'foo' patched`. |
+| `off` (default in chat apps) | No chat notification. The review still runs and still writes — you just don't see a line for it. |
+| `on` (default in the Console and the terminal) | Generic line, e.g. `💾 Memory updated`, `💾 Skill 'foo' patched`. |
 | `verbose` | Includes a compact preview of what changed, e.g. `💾 Memory ➕ User prefers terse replies` or a `"old" → "new"` skill diff snippet. |
 
 > This only governs the **gateway** chat notification. The review itself, and

@@ -8,6 +8,7 @@ import hashlib
 from itertools import groupby
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -45,8 +46,17 @@ _INFO_KINDS = frozenset(("launch",))
 _ACTION_DM_REQUIRED = "Use an OMA-authorized direct chat for this action."
 _INTERVAL = 15
 _SEND_TIMEOUT = 12
+# How much of a notice fits in one message with buttons, before the adapter's escaping (HTML on Telegram,
+# Markdown on Discord, mrkdwn on Slack) adds to it: 4096, 2000, 3000 and 1024 characters at most.
+_BUTTON_TEXT_LIMIT = {"telegram": 3600, "discord": 1800, "slack": 2700, "whatsapp_cloud": 1000}
 _ALERT_LIMIT = 10
 _PAGE_SIZE = 4
+
+
+def _alert_console_url(raw: dict) -> str:
+    """The Console address for alert links: the stack's ``OMA_CONSOLE_URL``, else the configured one
+    (the same order as ``hermes_cli.oma_workspace.links``)."""
+    return _console_url(os.environ.get("OMA_CONSOLE_URL", "")) or _console_url(raw.get("console_url"))
 
 
 def _identifier(value: object) -> str:
@@ -145,7 +155,7 @@ def _console_alerts(runner) -> dict[str, list[AttentionItem]]:
             choices = prompt.get("choices") if isinstance(prompt.get("choices"), list) else []
             items["console_input"].append(AttentionItem(
                 key, _chat_block(prompt.get("question"), 600) or "An agent asked a question.", "/dashboard",
-                choices=tuple(filter(None, (_chat_text(choice, 100) for choice in choices[:10])))))
+                choices=tuple(filter(None, (_chat_text(choice, 300) for choice in choices[:10])))))
     return items
 
 
@@ -223,8 +233,23 @@ class OmaNotifications:
                 Destination(platform, user_id, user_id=user_id, automatic=True)
                 for platform, user_id in recipients if platform == "telegram"
             )
-            return Settings(_console_url(raw.get("console_url")), destinations,
+            return Settings(_alert_console_url(raw), destinations,
                             direct_recipients=tuple(recipient for recipient in recipients if recipient[0] != "telegram"))
+
+    def sends_alerts_to(self, source) -> bool:
+        """Whether OMA alerts reach the chat ``source`` came from: a destination, or the private chat of an
+        automatic recipient. Such a chat needs no home channel."""
+        settings = self.settings()
+        if not settings.enabled or source.platform is None:
+            return False
+        platform = source.platform.value
+        if any(target.platform == platform and target.chat_id == source.chat_id
+               and (not target.thread_id or target.thread_id == source.thread_id) for target in settings.destinations):
+            return True
+        user_id = str(source.user_id or "")
+        user_id = user_id.lower() if platform == "signal" else user_id
+        # The WhatsApp bridge's recipient ("Message yourself") has no user ID, so it never matches here.
+        return source.chat_type == "dm" and bool(user_id) and (platform, user_id) in settings.direct_recipients
 
     def command(self, event, kind: AttentionKind) -> str:
         """Handle a command after normal gateway user admission and slash access checks."""
@@ -421,6 +446,14 @@ class OmaNotifications:
                 # Informational alerts don't grant permission to act on a new source or route.
                 send = transport.send(platform, target.chat_id, alert.text, metadata)
             elif not transport.is_relay and callable(native):
+                if len(alert.button_text) > _BUTTON_TEXT_LIMIT.get(platform.value, len(alert.button_text)):
+                    # A cut notice would lose its end, such as the last choices: the whole text goes first on
+                    # the text path, which splits it, and the buttons follow under its heading.
+                    lead = await asyncio.wait_for(
+                        transport.send(platform, target.chat_id, alert.text, metadata), timeout=_SEND_TIMEOUT)
+                    if getattr(lead, "success", False) is not True:
+                        return None
+                    alert = alert.under_heading()
                 send = native(target.chat_id, alert, metadata=metadata)
             else:
                 send = transport.send(platform, target.chat_id, alert.plain_text, metadata)
@@ -441,7 +474,7 @@ class OmaNotifications:
 
     def _private_details(self, kind: AttentionKind, item: AttentionItem) -> str | None:
         from hermes_cli.oma_campaigns.publications import PublicationError, review_pending_publication
-        from hermes_cli.oma_workspace.attention import detail_text, read_blocker
+        from hermes_cli.oma_workspace.attention import detail_text, read_blocker, readable_text
         from hermes_cli.oma_workspace.errors import WorkspaceError
 
         collection, key, revision = item.key
@@ -472,7 +505,7 @@ class OmaNotifications:
                 lines.append("Approving accepts the directory terms at " + detail_text(terms))
             if content.get("media"):
                 lines.append(f"Attachments: {len(content['media'])} · review all attachments in OMA.")
-            return "\n".join([*lines, "", detail_text(content["text"])])
+            return "\n".join([*lines, "", detail_text(readable_text(content["text"]))])
         except (PublicationError, WorkspaceError) as exc:
             if exc.status == 409:
                 return None

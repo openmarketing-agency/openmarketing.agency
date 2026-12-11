@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from dataclasses import dataclass
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
@@ -27,6 +28,16 @@ AlertKind = Literal[WorkspaceAlertKind, "console_input", "tool_approval"]
 _PUBLICATION_TITLE = re.compile(r"Publish publication ([a-f0-9]{32})")
 _WORKER_EXIT = re.compile(r"^pid [0-9]+ exited with code (-?[0-9]+)")
 _TASK_REF = re.compile(r"([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9][a-z0-9_-]{0,63})")
+# Kanban's reason for a task created on hold: a code value, not words for a person.
+_HELD_ON_CREATE = "initial_status"
+# An HTML draft (a newsletter) starts with markup and closes a tag. Plain words that mention a tag stay as written.
+_HTML = re.compile(r"\s*<(?:!--|!doctype|[a-z][a-z0-9]*[\s/>])[\s\S]*</[a-z][a-z0-9]*\s*>", re.IGNORECASE)
+_HTML_BLOCKS = frozenset(("p", "div", "br", "tr", "li", "table", "section", "article", "header", "footer",
+                          "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "hr"))
+_HTML_SKIPPED = frozenset(("head", "script", "style", "title", "template", "noscript"))
+_HTML_VOID = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source",
+                        "track", "wbr"))
+_HIDDEN_STYLE = re.compile(r"display\s*:\s*none|mso-hide\s*:\s*all", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -68,6 +79,63 @@ def detail_text(value: str) -> str:
     return re.sub(r"<(?=[@!#])", "＜", text)
 
 
+class _ReadableText(HTMLParser):
+    """The words a reader sees in an HTML draft: no markup, comments, styles or hidden preheader."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        # The element that hides what is in it, and how deep it nests in itself. Only its own tag counts:
+        # HTML may leave a ``<p>`` or ``<td>`` open, which must not hide the rest of the draft.
+        self._hidden: str | None = None
+        self._depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if self._hidden:
+            self._depth += tag == self._hidden
+        elif tag in _HTML_SKIPPED or (tag not in _HTML_VOID and _HIDDEN_STYLE.search(dict(attrs).get("style") or "")):
+            self._hidden, self._depth = tag, 1
+        elif tag in _HTML_BLOCKS or tag in ("td", "th"):
+            self.parts.append("\n" if tag in _HTML_BLOCKS else " ")  # cells side by side stay apart
+
+    def handle_endtag(self, tag):
+        if self._hidden:
+            if tag == self._hidden:
+                self._depth -= 1
+                if not self._depth:
+                    self._hidden = None
+        elif tag in _HTML_BLOCKS:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self._hidden:
+            self.parts.append(data)
+
+
+def readable_text(value: str) -> str:
+    """``value`` as a person reads it: an HTML draft (such as a newsletter) as its visible words, else unchanged."""
+    if not _HTML.match(value):
+        return value
+    parser = _ReadableText()
+    parser.feed(value)
+    parser.close()
+    text = "\n".join(" ".join(line.split()) for line in "".join(parser.parts).splitlines())
+    return re.sub(r"\n{3,}", "\n\n", text).strip()  # one blank line between blocks, as paragraphs
+
+
+def plain_block_reason(reason: str) -> str:
+    """A blocker in a person's words. A stopped worker and a task made on hold get OMA's own sentence: the
+    worker's output, process ID and exit code stay in the task's technical details."""
+    head = reason.partition(WORKER_OUTPUT_SEP)[0].strip()
+    if head == _HELD_ON_CREATE:
+        return "This task starts on hold and waits for you."
+    if "owner admission settled interrupted" in head.casefold():
+        return "The worker was interrupted before it finished."
+    if _WORKER_EXIT.match(head):
+        return "The worker stopped before it finished."
+    return head
+
+
 def _https_url(value: object) -> str:
     if not isinstance(value, str) or len(value) > 2048 or any(ch.isspace() for ch in value):
         return ""
@@ -76,6 +144,12 @@ def _https_url(value: object) -> str:
     except ValueError:
         return ""
     return value if url.scheme == "https" and url.hostname and url.username is None and url.password is None else ""
+
+
+def _draft_words(content: dict) -> str:
+    """The draft's text as its reader sees it: a newsletter's HTML becomes its visible words."""
+    text = content.get("text")
+    return readable_text(text) if isinstance(text, str) else ""
 
 
 def _publication_item(campaign_id: str, campaign: str, row: sqlite3.Row) -> AttentionItem:
@@ -104,7 +178,8 @@ def _publication_item(campaign_id: str, campaign: str, row: sqlite3.Row) -> Atte
         (campaign_id, row["id"], row["revision"]),
         f"{campaign} · {title}" if title else f"{campaign} · publication {row['id'][:8]}",
         approval_path(campaign_id, row["id"]),
-        preview="\n\n".join(part for part in (meta, terms_note, _chat_block(content.get("text"), 700), attachments, release) if part),
+        preview="\n\n".join(part for part in (meta, terms_note, _chat_block(_draft_words(content), 700), attachments, release)
+                              if part),
         image_url=image,
         schedule_version=row["schedule_version"] if "schedule_version" in columns else 0,
     )
@@ -177,47 +252,47 @@ def _block_reason(event: sqlite3.Row | None, task: kanban_db.Task) -> str:
 
 
 def _blocker_overview(title: str, reason: str) -> tuple[str, str]:
-    """Keep the overview focused on the reason and preserve diagnostics in the detail view."""
-    head = reason.partition(WORKER_OUTPUT_SEP)[0].strip()
-    if "owner admission settled interrupted" in head.casefold():
-        head = "The worker was interrupted."
-    elif exit_status := _WORKER_EXIT.match(head):
-        head = f"The worker exited with code {exit_status[1]}."
+    """``(label, reason)``: the task's short name and its blocker in plain words, with its line breaks.
+    Diagnostics stay in the technical details of ``/blockers show``."""
+    head = plain_block_reason(reason)
     if publication := _PUBLICATION_TITLE.fullmatch(title):
         title = f"Publish · {publication[1][:8]}"
         prefix = rf"^Publication {publication[1]}(?: rev(?:ision)? [0-9]+)? (?:could not be delivered:\s*|is )?"
         head = re.sub(prefix, "", head, count=1, flags=re.IGNORECASE)
         if head.startswith(("a ", "an ", "the ")):
             head = head[:1].upper() + head[1:]
-    summary = _chat_text(head, 500) or "See task details for the blocker reason."
-    return _chat_text(title, 100), shorten(summary, width=120, placeholder="…")
+    return _chat_text(title, 100), _chat_block(head, 600) or "See task details for the blocker reason."
 
 
 def _task_item(conn: sqlite3.Connection, board: dict, task: kanban_db.Task) -> AttentionItem:
     slug = board["slug"]
     event = kanban_db.latest_block_event(conn, task.id)
     reason = _block_reason(event, task)
-    label, summary = _blocker_overview(task.title, reason)
+    label, plain = _blocker_overview(task.title, reason)
     if event is not None and event["kind"] == "gave_up":
         # OMA stopped retrying: its own plain sentence beats the last run's error text.
         payload = json.loads(event["payload"] or "{}")
-        plain = payload.get("summary") if isinstance(payload, dict) else None
-        if isinstance(plain, str) and plain.strip():
-            summary = shorten(_chat_text(plain, 500), width=120, placeholder="…")
+        summary = payload.get("summary") if isinstance(payload, dict) else None
+        if isinstance(summary, str) and summary.strip():
+            plain = _chat_block(summary, 600)
+    board_name = _chat_text(board.get("name"), 80) or slug
     return AttentionItem(
         (slug, task.id, event["id"] if event else 0),
-        f"{_chat_text(task.title, 100) or task.id} ({slug})",
+        f"{_chat_text(task.title, 100) or task.id} · {board_name}",
         blocked_task_path(slug, task.id),
-        _chat_text(reason, 160),
-        board_name=_chat_text(board.get("name"), 80) or slug,
+        plain,
+        board_name=board_name,
         list_label=label or task.id,
-        list_reason=summary,
+        list_reason=shorten(_chat_text(plain, 600), width=120, placeholder="…"),
         needs_input=task.block_kind == "needs_input",
     )
 
 
-def read_blocker(home: Path, board: str, task_id: str, page: int) -> tuple[int, str]:
-    """Read a blocked task and one page of comments in the same snapshot."""
+def read_blocker(home: Path, board: str, task_id: str, page: int, *, technical: bool = False) -> tuple[int, str]:
+    """Read a blocked task and one page of comments in the same snapshot.
+
+    The blocker is in plain words. ``technical`` adds the recorded reason as it was written (a stopped
+    worker's output, for example) for a person who asked for the details."""
     with bind_profile_scope(home, hydrate_secrets=False):
         if not kanban_db.board_exists(board) or kanban_db.read_board_metadata(board).get("archived"):
             raise WorkspaceError(404, "Kanban board not found.")
@@ -240,7 +315,10 @@ def read_blocker(home: Path, board: str, task_id: str, page: int) -> tuple[int, 
             ).fetchall()
     ref = f"{board}/{task_id}"
     lines = [f"Blocked task · {ref}", detail_text(task.title),
-             f"Assigned to: {detail_text(task.assignee or 'Unassigned')}", f"Blocker: {detail_text(reason)}"]
+             f"Assigned to: {detail_text(task.assignee or 'Unassigned')}",
+             f"Blocker: {detail_text(plain_block_reason(reason))}"]
+    if technical and plain_block_reason(reason) != reason.strip():
+        lines.extend(("", "Technical details", detail_text(reason)))
     if task.body:
         lines.extend(("", "Task description", detail_text(task.body)))
     if task.user_summary or task.result:
@@ -261,7 +339,7 @@ def show_blocker(home: Path, args: list[str]) -> str:
     if (len(args) not in (2, 3) or not (ref := _TASK_REF.fullmatch(args[1]))
             or not re.fullmatch(r"[1-9][0-9]{0,5}", page)):
         return "Use /blockers show <board/task> [page]."
-    return read_blocker(home, *ref.groups(), int(page))[1]
+    return read_blocker(home, *ref.groups(), int(page), technical=True)[1]
 
 
 def _onboarding_attention(home: Path) -> list[AttentionItem]:

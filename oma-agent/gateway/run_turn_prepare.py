@@ -697,6 +697,11 @@ class GatewayTurnPrepareMixin:
         from gateway.slash_access import policy_for_runner_source
         if not policy_for_runner_source(self, source).can_run(source.user_id, "sethome"):
             return
+        # OMA alerts reach this chat without a home channel and OMA's own jobs deliver locally, so the
+        # prompt would only ask for setup that changes nothing here.
+        with suppress(Exception):
+            if await asyncio.to_thread(self._oma_channel_service().sends_alerts_to, source):
+                return
         platform_name = source.platform.value
         env_key = _home_target_env_var(platform_name)
         # Multiplex: the home channel may live only in the profile secret scope, not os.environ.

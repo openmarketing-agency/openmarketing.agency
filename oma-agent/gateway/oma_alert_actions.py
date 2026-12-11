@@ -17,7 +17,7 @@ alerts also verify the delivery, recipient, and current native connection.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import logging
@@ -100,6 +100,11 @@ class OmaAlert:
         """Body for platforms without buttons: the typed commands stand in for them."""
         return self.text + f"\n\n{self.typed_hint}"
 
+    def under_heading(self) -> OmaAlert:
+        """The button message for a notice too long for one: its heading and a pointer to the full text,
+        which was sent just before it as ordinary messages."""
+        return replace(self, text=self.text.split("\n", 1)[0] + "\n\nThe full notice is in the message above.")
+
 
 @dataclass(frozen=True)
 class ActionResult:
@@ -159,7 +164,7 @@ def build_alert(kind: AlertKind, item: AttentionItem, url: str, *, details_above
         lines = ["🚀 " + item.label, "", item.reason, "", "OMA keeps this launch page with the campaign's launches."]
         return OmaAlert(kind, code, "\n".join(lines), (), "", "")
     if kind == "approval":
-        lines = ["📝 A publication needs approval", "", item.label]
+        lines = ["📝 A draft is waiting for your approval", "", item.label]
         if details_above:
             lines += ["", "Review the full draft and release time in the preceding message."]
         elif item.preview:
@@ -172,15 +177,14 @@ def build_alert(kind: AlertKind, item: AttentionItem, url: str, *, details_above
             "",
             f'Reply "approve" to this message, or send: approve {code}',
         )
-    lines = ["⛔ A task is blocked", "", item.label]
+    # The Console's words: a question for the person "waits for your answer"; anything else is blocked.
+    lines = ["❓ A task is waiting for your answer" if item.needs_input else "⛔ A task is blocked", "", item.label]
     if details_above:
         lines += ["", "See the preceding message for the blocker details and recent comments."]
     elif item.reason:
         lines += ["", item.reason]
     if link:
         lines += ["", "Open in OMA: " + link]
-    if item.needs_input:
-        lines += ["", "This task needs your input."]
     return OmaAlert(
         kind, code, "\n".join(lines),
         (AlertButton("Comment", "comment", code), AlertButton("Unblock", "unblock", code, "primary")),

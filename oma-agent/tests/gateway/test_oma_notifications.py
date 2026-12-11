@@ -104,14 +104,15 @@ async def test_alerts_default_on_for_configured_destinations_and_retry_unsent(wo
     chat, alert = send.await_args_list[1].args
     assert chat == "-100123456789"
     code = item_code("approval", read_attention(home, "approval")[0][0])
-    assert alert.startswith("📝 A publication needs approval\n\nDemo · Instagram charm keyword post")
+    assert alert.startswith("📝 A draft is waiting for your approval\n\nDemo · Instagram charm keyword post")
     assert "Instagram · Post · clozva" in alert and "No release time set." in alert
     assert "Charms, your mix.\nComment CHARM for the guide." in alert and "1 media attachment" in alert
     assert f"Review in OMA: {CONSOLE}/approvals/demo/{PUBLICATION}" in alert
     assert alert.endswith(f'Reply "approve" to this message, or send: approve {code}')
     blocker = send.await_args_list[3].args[1]
-    assert blocker.startswith("⛔ A task is blocked\n\nConfirm account access (default)\n\nChoose the correct account.")
-    assert "This task needs your input." in blocker
+    # A question for the person: the board by its name, then the question itself.
+    assert blocker.startswith(
+        "❓ A task is waiting for your answer\n\nConfirm account access · Default\n\nChoose the correct account.")
     assert "send: comment " in blocker and "send: unblock " in blocker
     assert send_image.await_count == 1 and send_image.await_args.args == ("-100123456789", IMAGE)
     assert send.await_args_list[1].kwargs["metadata"]["thread_id"] == "22"
@@ -563,7 +564,7 @@ async def test_connected_personal_channels_receive_both_alerts_and_retry(workspa
             assert adapter.send_oma_alert.await_args.kwargs["metadata"]["scope_id"] == "T123456"
         else:
             assert DRAFT["content"]["text"] in alerts[0][1]
-            assert "A publication needs approval" in alerts[1][1]
+            assert "A draft is waiting for your approval" in alerts[1][1]
             assert "Choose the correct account." in alerts[2][1]
             assert "send: approve " in alerts[1][1] and "send: comment " in alerts[3][1]
         if platform == Platform.WHATSAPP:
@@ -878,7 +879,7 @@ async def test_alert_chat_can_approve_comment_and_unblock(workspace, bundle):
     approval = item_code("approval", read_attention(home, "approval")[0][0])
     blocker = item_code("blocker", read_attention(home, "blocker")[0][0])
     sent = {call.args[0] + call.args[1].split("\n")[0]: f"m{index}" for index, call in enumerate(send.await_args_list, 1)}
-    blocker_message = sent["-100123456789⛔ A task is blocked"]
+    blocker_message = sent["-100123456789❓ A task is waiting for your answer"]
 
     # Chats that are not alert destinations, and ordinary messages, stay with the agent.
     assert await intercept(chat_event(f"approve {approval}", chat="-100999")) is None
@@ -1013,7 +1014,8 @@ async def test_blockers_list_groups_boards_with_short_reasons_and_detail_command
     assert first.startswith("**Blocked tasks (5)**\n\nPage 1 of 2")
     assert f"**Default**\n\n**Confirm account access**\nChoose the correct account.\n`/blockers show default/{default_task}`" in first
     assert first.count("**Social Community**") == 1
-    assert f"**Publish · eeeeeeee**\nThe worker was interrupted.\n`/blockers show {board}/{interrupted}`" in first
+    assert (f"**Publish · eeeeeeee**\nThe worker was interrupted before it finished.\n"
+            f"`/blockers show {board}/{interrupted}`") in first
     assert "An Instagram feed post with no media asset." in first
     assert "local-example-session" not in first and publication not in first
     assert "Next · `/blockers 2`" in first
@@ -1129,3 +1131,31 @@ def test_malformed_managed_config_turns_alerts_off_instead_of_stopping_delivery(
     (managed / "config.yaml").write_text("gateway: [unclosed\n", encoding="utf-8")
     monkeypatch.setenv("HERMES_MANAGED_DIR", str(managed))
     assert OmaNotifications(home).settings().enabled is False
+
+
+@pytest.mark.asyncio
+async def test_alert_chats_are_not_asked_to_set_a_home_channel(workspace, tmp_path, monkeypatch):
+    """OMA alerts reach their chats without a home channel, so the /sethome nudge would be noise there."""
+    from gateway.run import GatewayRunner
+    from gateway.session import SessionStore
+
+    home, _, _ = workspace
+    configure(home)
+    monkeypatch.setattr("gateway.run._hermes_home", tmp_path)
+    monkeypatch.delenv("TELEGRAM_HOME_CHANNEL", raising=False)
+    (tmp_path / "config.yaml").write_text("model: test\n", encoding="utf-8")
+    runner = GatewayRunner.__new__(GatewayRunner)
+    runner.config = GatewayConfig(platforms={Platform.TELEGRAM: PlatformConfig(enabled=True)})
+    runner.session_store = SessionStore(sessions_dir=tmp_path / "sessions", config=runner.config)
+    runner._deliver_platform_notice = AsyncMock()
+    runner._oma_notifications = OmaNotifications(home)
+
+    for chat, thread in ((USER, None), ("-100123456789", "22")):
+        source = SessionSource(platform=Platform.TELEGRAM, chat_id=chat, thread_id=thread, user_id=USER,
+                               chat_type="dm" if chat == USER else "group")
+        await runner._hmwa_first_contact_notes(source, [], [])
+    runner._deliver_platform_notice.assert_not_awaited()
+
+    elsewhere = SessionSource(platform=Platform.TELEGRAM, chat_id="-100999", user_id=USER, chat_type="group")
+    await runner._hmwa_first_contact_notes(elsewhere, [], [])
+    assert "sethome" in runner._deliver_platform_notice.await_args.args[1]
