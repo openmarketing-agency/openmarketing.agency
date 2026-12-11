@@ -75,7 +75,7 @@ def _https(url: object, what: str) -> tuple[str, str]:
 
 
 def add_directory(url: str, *, name: str | None = None, submission_url: str | None = None,
-                  notes: str | None = None, domain_rating: int | None = None) -> dict:
+                  notes: str | None = None, domain_rating: int | None = None, cost: str = "unknown") -> dict:
     """Add a directory that is not in the catalog, or one the catalog left out, so OMA can list there."""
     url, host = _https(url, "directory's address")
     submit = _https(submission_url, "submit page")[0] if submission_url else url
@@ -90,9 +90,11 @@ def add_directory(url: str, *, name: str | None = None, submission_url: str | No
         raise ValueError("Keep the notes to one line of at most 500 characters.")
     if domain_rating is not None and (type(domain_rating) is not int or not 0 <= domain_rating <= 100):
         raise ValueError("Give the Domain Rating as a whole number from 0 to 100.")
+    if cost not in COSTS:
+        raise ValueError(f"Give the cost as one of: {', '.join(COSTS)}.")
     entry = {"id": directory_id, "name": label, "website": f"https://{urlsplit(url).hostname}/",
              "submission_url": submit, "niche": "Added by a campaign", "accepts": "", "access_tier": "public",
-             "cost": "unknown", "domain_rating": domain_rating, "sign_in": [], "captcha": "Not checked",
+             "cost": cost, "domain_rating": domain_rating, "sign_in": [], "captcha": "Not checked",
              "account_requirements": [],
              "agent_api": None, "notes": notes or "", "added": True,
              "evidence": {"checked_on": datetime.now(timezone.utc).date().isoformat(), "url": submit,
@@ -125,6 +127,17 @@ def _words(value: str) -> list[str]:
     return re.findall(r"[^\W_]+", value.casefold())
 
 
+# Listing groups in the order a plan works through them: a free listing with no badge goes through on its own; one
+# whose cost isn't confirmed yet is checked on its live page; a badge listing waits for a pull request on the site.
+LISTING_GROUPS = {"free": (0, "Free, no badge"), "unknown": (1, "Free tier not confirmed"),
+                  "free_with_badge": (2, "Free with a badge")}
+COSTS = tuple(LISTING_GROUPS)
+
+
+def listing_group(directory: dict) -> tuple[int, str]:
+    return LISTING_GROUPS.get(directory.get("cost"), LISTING_GROUPS["unknown"])
+
+
 # Domain Rating bands a plan groups directories by, highest first.
 DR_TIERS = ((70, "DR 70+"), (50, "DR 50-69"), (30, "DR 30-49"), (0, "DR under 30"))
 
@@ -148,9 +161,10 @@ def match_directories(query: str = "", *, niche: str | None = None, limit: int =
     """Find candidates by name or audience, optionally scoped to an exact niche.
 
     Searches the bundled catalog and the directories campaigns added. All query words must occur in the
-    name, niche, or accepted audience. Name matches come first, then the highest Domain Rating; a directory
-    with no known rating comes last. A CAPTCHA does not change the order: the publisher clears it in Camofox.
-    Each result carries its ``dr_tier``.
+    name, niche, or accepted audience. Name matches come first, then the listing group (free with no badge,
+    then free tier not confirmed, then free with a badge), then the highest Domain Rating; a directory with no
+    known rating comes last in its group. A CAPTCHA does not change the order: the publisher clears it in
+    Camofox. Each result carries its ``listing_group`` and ``dr_tier``.
     """
     limit = max(0, min(limit, 100))
     query_words = set(_words(query))
@@ -172,6 +186,8 @@ def match_directories(query: str = "", *, niche: str | None = None, limit: int =
         name = set(_words(directory.get("name") or ""))
         audience = set(candidate_niche + _words(directory.get("accepts") or ""))
         if query_words <= name | audience:
-            matches.append(((len(query_words & name), -1 if rating is None else rating), directory))
-    matches.sort(key=lambda match: match[0], reverse=True)
-    return deepcopy([{**directory, "dr_tier": dr_tier(directory)} for _, directory in matches[:limit]])
+            group = listing_group(directory)[0]
+            matches.append(((-len(query_words & name), group, -(rating if rating is not None else -1)), directory))
+    matches.sort(key=lambda match: match[0])
+    return deepcopy([{**directory, "listing_group": listing_group(directory)[1], "dr_tier": dr_tier(directory)}
+                     for _, directory in matches[:limit]])

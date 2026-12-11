@@ -103,8 +103,10 @@ def main(argv=None) -> int:
     added.add_argument("--submit-url", help="Its submit page, when that is not the address above")
     added.add_argument("--notes", help="One line on what the free listing needs, such as a badge or an account")
     added.add_argument("--dr", type=int, help="Its Domain Rating (0-100), when a source gives it")
+    added.add_argument("--cost", choices=("free", "free_with_badge", "unknown"), default="unknown",
+                       help="free (no badge), free_with_badge, or unknown until its live page is checked")
     directories = commands.add_parser("directories", help="Find directory candidates in the catalog and the added "
-                                                         "directories, highest Domain Rating first")
+                                                         "directories: free without a badge first, then by Domain Rating")
     directories.add_argument("query", nargs="?", default="")
     directories.add_argument("--niche")
     directories.add_argument("--automated", action="store_true", help="Show directories with supported automatic submission")
@@ -249,7 +251,8 @@ def main(argv=None) -> int:
             from .directory_catalog import add_directory
 
             print(json.dumps({"directory": add_directory(args.url, name=args.name, submission_url=args.submit_url,
-                                                         notes=args.notes, domain_rating=args.dr)}, indent=2))
+                                                         notes=args.notes, domain_rating=args.dr,
+                                                         cost=args.cost)}, indent=2))
             return 0
         if args.command == "directories":
             from .directory_catalog import match_directories

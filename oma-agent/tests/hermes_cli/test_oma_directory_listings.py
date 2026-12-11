@@ -740,26 +740,32 @@ def test_the_publisher_can_switch_to_the_users_chrome_sign_ins_and_back(director
         campaign_directory_browser(home / "oma", "other-campaign", {"real_browser": True})
 
 
-def test_directories_rank_by_domain_rating_not_by_captcha(tmp_path, monkeypatch):
+def test_directories_rank_free_without_a_badge_first_then_by_domain_rating_not_by_captcha(tmp_path, monkeypatch):
     from hermes_cli.oma_campaigns import directory_catalog
 
     monkeypatch.setattr(directory_catalog, "_added_path", lambda: tmp_path / "added.json")
-    directory_catalog.add_directory("https://newtools.site/", name="NewTools", domain_rating=99)
-    directory_catalog.add_directory("https://unrated.site/", name="Unrated")
+    directory_catalog.add_directory("https://newtools.site/", name="NewTools", domain_rating=99, cost="free")
+    directory_catalog.add_directory("https://badged.site/", name="Badged", domain_rating=100, cost="free_with_badge")
+    directory_catalog.add_directory("https://unrated.site/", name="Unrated", cost="free")
     ranked = directory_catalog.match_directories(limit=100)
-    ratings = [directory_catalog.domain_rating(row) for row in ranked]
-    # Highest rating first; a directory added from the web is ranked with the catalog.
-    assert None not in ratings and ratings == sorted(ratings, reverse=True)
-    assert "newtools-site" in [row["id"] for row in ranked[:5]]
-    # A directory with no known rating comes after every rated one.
+    # Free listings with no badge come first, highest Domain Rating first, unrated last in the group; a
+    # directory added from the web is ranked with the catalog.
+    groups = [directory_catalog.listing_group(row)[0] for row in ranked]
+    assert groups == sorted(groups) and "newtools-site" in [row["id"] for row in ranked[:3]]
+    assert ranked[0]["listing_group"] == "Free, no badge"
+    free = [directory_catalog.domain_rating(row) for row in ranked if row["cost"] == "free"]
+    rated = [rating for rating in free if rating is not None]
+    assert free[:len(rated)] == sorted(rated, reverse=True) and all(rating is None for rating in free[len(rated):])
     added = directory_catalog.match_directories(niche="Added by a campaign")
-    assert [(row["id"], row["dr_tier"]) for row in added] == [("newtools-site", "DR 70+"), ("unrated-site", "DR unknown")]
+    assert [(row["id"], row["listing_group"]) for row in added] == [
+        ("newtools-site", "Free, no badge"), ("unrated-site", "Free, no badge"), ("badged-site", "Free with a badge")]
     # A CAPTCHA doesn't push a directory down: the publisher clears it.
     assert any(directory_catalog.has_captcha(row) for row in ranked[:50])
-    assert {row["dr_tier"] for row in ranked} >= {"DR 70+", "DR 50-69"}
     assert all(row["domain_rating"] >= 50 for row in directory_catalog.match_directories(limit=100, min_dr=50))
     with pytest.raises(ValueError, match="Domain Rating"):
         directory_catalog.add_directory("https://bad.site/", domain_rating=101)
+    with pytest.raises(ValueError, match="cost"):
+        directory_catalog.add_directory("https://bad.site/", cost="paid")
 
 
 def test_directories_are_checked_for_an_existing_listing_before_anything_is_drafted(directory_campaign, monkeypatch):
@@ -851,8 +857,8 @@ def test_directory_search_leaves_out_social_sign_in_only_directories_unless_aske
 
     assert social_sign_in_only({"sign_in": ["Google", "GitHub"]})
     assert not social_sign_in_only({"sign_in": ["Google", "Email"]}) and not social_sign_in_only({"sign_in": []})
-    found = {item["id"] for item in match_directories(limit=100, skip_social_sign_in=True)}
-    everything = {item["id"] for item in match_directories(limit=100)}
+    found = {item["id"] for item in match_directories("tools", limit=100, skip_social_sign_in=True)}
+    everything = {item["id"] for item in match_directories("tools", limit=100)}
     assert "weliketools-com" in everything and "weliketools-com" not in found
 
 
