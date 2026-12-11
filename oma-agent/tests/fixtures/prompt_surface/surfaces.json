@@ -227,7 +227,7 @@
   "discord.claude": {
     "prompt_tokens": {
       "context": 0,
-      "stable": 1709,
+      "stable": 1777,
       "volatile": 825
     },
     "tool_tokens": 9559,
