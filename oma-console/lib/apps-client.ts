@@ -1,4 +1,5 @@
 import { appConfig, type AppConfigChange, appDomains, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, type AppDomainChange, type AppInventory, type AppOperation, type CamofoxStatus, type hostPlanRequest, type LocalApp, wordpressBrandApplied, wordpressBrandPreview } from "./apps";
+import { KeepAliveCutError, unwrapKeepAlive } from "./keepalive";
 
 export type AppPreview = { plan_id: string; steps: string[] };
 type Campaign = { id: string; name: string };
@@ -9,7 +10,7 @@ export class AppsApiError extends Error {
 }
 
 async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`/api/apps${path}`, {
+  const sent = await fetch(`/api/apps${path}`, {
     method: body ? "POST" : "GET",
     headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
@@ -17,6 +18,10 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
     mode: "same-origin",
     redirect: "error",
     signal,
+  });
+  // Slow host changes are kept alive through proxies and carry their JSON answer as the last streamed line.
+  const response = await unwrapKeepAlive(sent).catch((error) => {
+    throw error instanceof KeepAliveCutError ? new AppsApiError(error.message) : error;
   });
   const payload = await response.json();
   if (!response.ok) throw new AppsApiError(payload.error ?? "Local apps are unavailable.", payload.campaigns, response.status, payload.code);

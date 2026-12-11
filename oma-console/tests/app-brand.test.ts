@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { brandChanges } from "../components/app-brand";
 import type { WordPressBrandPreview } from "../lib/apps";
+import { unwrapKeepAlive } from "../lib/keepalive";
 import { appsResponse } from "../lib/server/apps-http";
 
 const origin = "http://console.test";
@@ -51,12 +52,13 @@ async function workspace(t: TestContext, reply: (path: string, method: string, b
   return calls;
 }
 
-function call(body?: unknown, options: { origin?: string; type?: string; who?: typeof user | (() => Promise<null>) } = {}) {
-  return appsResponse(new Request(`${origin}/api/apps/wordpress/brand`, {
+/** Applying a brand streams keepalives; read the JSON answer it carries, as the browser client does. */
+async function call(body?: unknown, options: { origin?: string; type?: string; who?: typeof user | (() => Promise<null>) } = {}) {
+  return unwrapKeepAlive(await appsResponse(new Request(`${origin}/api/apps/wordpress/brand`, {
     method: body === undefined ? "GET" : "POST",
     headers: body === undefined ? {} : { origin: options.origin ?? origin, "content-type": options.type ?? "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-  }), ["wordpress", "brand"], options.who ?? user);
+  }), ["wordpress", "brand"], options.who ?? user));
 }
 
 test("the brand preview comes from the agent workspace and is checked before reaching the browser", async (t) => {

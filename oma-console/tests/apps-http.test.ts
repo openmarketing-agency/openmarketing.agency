@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { appsClient } from "../lib/apps-client";
+import { unwrapKeepAlive } from "../lib/keepalive";
 import { appsResponse, consoleDomainResponse, hostingResponse } from "../lib/server/apps-http";
 
 const user = async () => ({ id: "operator" });
@@ -13,13 +14,14 @@ const origin = "http://console.test";
 const key = "a".repeat(64);
 const remove = { action: "remove", app_id: "wordpress", deployment_id: "dep-1" };
 
-function call(path = "", body?: unknown, options?: { origin?: string; who?: () => Promise<{ id: string } | null> }) {
+/** Slow host changes stream keepalives; read the JSON answer they carry, as the browser client does. */
+async function call(path = "", body?: unknown, options?: { origin?: string; who?: () => Promise<{ id: string } | null> }) {
   const [pathname] = path.split("?");
-  return appsResponse(new Request(`${origin}/api/apps${path}`, {
+  return unwrapKeepAlive(await appsResponse(new Request(`${origin}/api/apps${path}`, {
     method: body === undefined ? "GET" : "POST",
     headers: body !== undefined ? { origin: options?.origin ?? origin, "content-type": "application/json" } : {},
     body: body === undefined ? undefined : JSON.stringify(body),
-  }), pathname.split("/").filter(Boolean), options?.who ?? user);
+  }), pathname.split("/").filter(Boolean), options?.who ?? user));
 }
 
 const publicRoutes = { routes: [{ name: "web", host: "wordpress.localhost", domains: ["blog.example.test"] }] };

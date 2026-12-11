@@ -1,5 +1,6 @@
 /** Web Request/Response helpers shared by API adapters. Request bodies are bounded before decoding. */
 
+import { KEEPALIVE_CONTENT_TYPE } from "../keepalive";
 import { ApiError, apiError } from "./common/api-error";
 
 const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
@@ -7,6 +8,37 @@ const BODY_LIMIT = 100 * 1024;
 
 export function json(value: unknown, status = 200): Response {
   return Response.json(value, { status, headers: PRIVATE_HEADERS });
+}
+
+/**
+ * Answer a request that may outlast a proxy's idle limit (Cloudflare closes a response silent for about 100 s):
+ * stream a `{"type":"ping"}` line every 15 s, then one `{"type":"result","status","body"}` line carrying the
+ * JSON response `work` produced; `unwrapKeepAlive` in `lib/keepalive.ts` reads it back. `work` maps its own
+ * failures to a response; anything it throws becomes a 503 with `failure`.
+ */
+export function keepAliveJson(work: () => Promise<Response>, failure: string): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let open = true;
+      const write = (line: object) => {
+        if (!open) return;
+        try { controller.enqueue(encoder.encode(JSON.stringify(line) + "\n")); } catch { open = false; }
+      };
+      const timer = setInterval(() => write({ type: "ping" }), 15_000);
+      let result: { status: number; body: unknown };
+      try {
+        const response = await work();
+        result = { status: response.status, body: await response.json() };
+      } catch {
+        result = { status: 503, body: { error: failure } };
+      }
+      clearInterval(timer);
+      write({ type: "result", ...result });
+      if (open) controller.close();
+    },
+  });
+  return new Response(body, { headers: { ...PRIVATE_HEADERS, "Content-Type": KEEPALIVE_CONTENT_TYPE } });
 }
 
 export function empty(status = 204): Response {
