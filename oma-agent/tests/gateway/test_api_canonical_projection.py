@@ -363,7 +363,8 @@ def test_run_status_reports_waiting_for_approval_while_a_prompt_is_pending(api, 
     ('', '1', False),
 ])
 async def test_only_marked_authenticated_console_runs_publish_open_prompt_identities(
-        api, owner, key, console_marker, expect_alerts):
+        api, owner, key, console_marker, expect_alerts, monkeypatch):
+    from gateway import oma_alert_actions
     from gateway.config import Platform
     from gateway.platforms.api_server_authority_runs import console_attention_prompts
     from gateway.session_results import execution_result
@@ -373,6 +374,8 @@ async def test_only_marked_authenticated_console_runs_publish_open_prompt_identi
     owner.runner.adapters = {Platform.API_SERVER: api}
     finish = asyncio.Event()
     session_id = 'console-attention'
+    closed = []
+    monkeypatch.setattr(oma_alert_actions, 'close_answered_prompt', lambda *answer: closed.append(answer))
 
     async def handle(event):
         live = owner.sessions[session_id]
@@ -417,6 +420,9 @@ async def test_only_marked_authenticated_console_runs_publish_open_prompt_identi
                     'request_id': prompt_id, 'execution_generation': generation, **answer,
                 })
                 assert result.status == 200, await result.text()
+            # Each answer closes the prompt's chat alerts, with the answer given.
+            assert closed == [(run_id, 'approve-me', generation, 'approval', 'deny'),
+                              (run_id, 'console-question', generation, 'clarify', 'fixture response')]
             await async_wait_until(lambda: not console_attention_prompts(owner.runner),
                                    timeout=5, what='settled Console prompts leave the alert feed')
         finally:

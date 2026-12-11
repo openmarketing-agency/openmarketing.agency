@@ -1376,8 +1376,14 @@ class GatewayInboundMixin(
         if not is_internal:
             # A reply to an OMA approval/blocker alert (or a typed `approve <code>`) acts on it directly.
             from gateway.oma_alert_actions import intercept as _oma_alert_intercept
+            _received = time.time()
             _oma_reply = await _oma_alert_intercept(event)
             if _oma_reply is not None:
+                # The agent never sees this exchange, so the chat's next turn adds it to the history.
+                from gateway import oma_chat_notes
+                await oma_chat_notes.note_exchange(
+                    source, self._prepend_inbound_reply_context(event, source, event.text or ""), _oma_reply,
+                    at=_received)
                 return _oma_reply
 
         _quick_key = self._session_key_for_source(source)

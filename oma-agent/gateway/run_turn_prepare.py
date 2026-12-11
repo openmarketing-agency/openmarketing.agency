@@ -831,6 +831,11 @@ class GatewayTurnPrepareMixin:
         # earlier would falsely recover a message that never began processing.
         await self._mark_durable_active_turn(event, session_entry.session_key)
 
+        # OMA alerts, and the replies they got, reached this chat outside any turn: add them before the
+        # history loads, while this turn holds the session.
+        from gateway import oma_chat_notes
+        await oma_chat_notes.write(self, source, session_entry.session_id)
+
         # An unreadable store is not an empty conversation: stop before the agent invents continuity
         # from []. Restore task-local context here (before the broad cleanup finally).
         try:
