@@ -94,6 +94,18 @@ def telegram(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_buttons_that_fail_leave_the_options_as_a_line(monkeypatch):
+    adapter = _Adapter()
+    adapter.attach_reply_buttons = AsyncMock(side_effect=RuntimeError("no keyboard here"))
+    adapter.send = AsyncMock(return_value=SendResult(success=True, message_id="m2"))
+    result = SendResult(success=True, message_id="m1")
+    monkeypatch.setattr(adapter, "send_final_ledgered", AsyncMock(return_value=(result, adapter)))
+    labels = ["✅ Approve #12", "👀 Review #12"]
+    await adapter._send_final_text(_event(), "k", STATUS, {"thread_id": "7"}, False, 0, lambda _r: None, buttons=labels)
+    adapter.send.assert_awaited_once_with("42", "👉 ✅ Approve #12 · 👀 Review #12", metadata={"thread_id": "7"})
+
+
+@pytest.mark.asyncio
 async def test_telegram_puts_the_buttons_under_the_last_part_of_the_reply(telegram):
     result = SendResult(success=True, message_id="70", raw_response={"message_ids": ["70", "71"]})
     await telegram.attach_reply_buttons("12345", result, ["✅ Approve #12", "👀 Review #12", "📋 Full report"])

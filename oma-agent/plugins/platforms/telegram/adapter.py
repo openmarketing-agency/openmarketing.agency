@@ -3798,7 +3798,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         raw = result.raw_response if isinstance(result.raw_response, dict) else {}
         message_id = (raw.get("message_ids") or [result.message_id])[-1]
         if not message_id or not self._bot:
-            return
+            raise RuntimeError("no sent message to put the reply buttons under")
         buttons = [InlineKeyboardButton(label, callback_data=f"rb:{index}") for index, label in enumerate(labels)]
         await _await_with_thread_deadline(
             self._bot.edit_message_reply_markup(
