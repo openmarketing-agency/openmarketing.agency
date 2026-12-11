@@ -63,7 +63,7 @@ export function RecordView(props: RecordViewProps) {
       {/* The campaign page's frame: the breadcrumb in a ruled bar across the page, with Edit at its far end. */}
       <header className="rec-topbar">
         <nav className="rec-crumb" aria-label="Breadcrumb">
-          <Link href="/dashboard">Campaigns</Link> <span aria-hidden="true">/</span>{" "}
+          <Link href="/brand">Brand</Link> <span aria-hidden="true">/</span>{" "}
           {props.relatedBrand && <><Link href={"/workspace/brands/" + props.relatedBrand.id}>{props.relatedBrand.name}</Link> <span aria-hidden="true">/</span>{" "}</>}
           <strong>{record?.name ?? "Workspace record"}</strong>
         </nav>

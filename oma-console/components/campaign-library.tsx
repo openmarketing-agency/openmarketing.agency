@@ -100,8 +100,8 @@ export function CampaignLibrary({ setup, onboarding, error, saved, changeRun }: 
               </div>
               {brands.length === 1 && (
                 <span className="camp-scope">
-                  All for <Link href={"/workspace/brands/" + brands[0].id}>{brands[0].name}</Link>
-                  {playbooks.length === 1 && <> · <Link href={"/workspace/playbooks/" + playbooks[0].id}>{playbooks[0].name}</Link></>}
+                  All for <Link href="/brand">{brands[0].name}</Link>
+                  {playbooks.length === 1 && <> · <Link href="/brand/playbook">{playbooks[0].name}</Link></>}
                 </span>
               )}
             </div>

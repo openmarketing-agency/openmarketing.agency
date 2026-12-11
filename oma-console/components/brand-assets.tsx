@@ -7,16 +7,17 @@ const sections = [
   ["icons", "Icons"], ["backgrounds", "Backgrounds"], ["images", "Images"], ["fonts", "Fonts"],
 ] as const;
 
-type AssetCard = Pick<BrandAsset, "file" | "label" | "sourceUrl"> & {
+export type AssetCard = Pick<BrandAsset, "file" | "label" | "sourceUrl"> & {
   key: string; url?: string; download?: string; kind?: "image" | "font";
 };
 
-function assetLabel(name: string) {
+export function assetLabel(name: string) {
   const words = name.replaceAll(/[_-]/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function cards(brand: SavedBrand, category: BrandAsset["category"]): AssetCard[] {
+/** A category's saved files as cards, with preview and download addresses. */
+export function brandAssetCards(brand: SavedBrand, category: BrandAsset["category"]): AssetCard[] {
   const root = "/api/workspace/brands/" + brand.id;
   if (!brand.assetFiles) {
     // An older VM can still supply logo previews and the original file listings.
@@ -35,7 +36,7 @@ function cards(brand: SavedBrand, category: BrandAsset["category"]): AssetCard[]
 
 export function BrandAssets({ brand }: { brand: SavedBrand }) {
   const colors = Object.entries(brand.palette);
-  const groups = sections.map(([category, title]) => ({ category, title, assets: cards(brand, category) })).filter(({ assets }) => assets.length);
+  const groups = sections.map(([category, title]) => ({ category, title, assets: brandAssetCards(brand, category) })).filter(({ assets }) => assets.length);
   return (
     <div className="record-groups" id="brand-assets">
       {groups.map(({ category, title, assets }) => (
