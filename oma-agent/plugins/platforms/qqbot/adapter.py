@@ -13,6 +13,7 @@ from __future__ import annotations
 from pm import install_hint
 import asyncio
 import contextlib
+import dataclasses
 import json
 import logging
 import os
@@ -72,8 +73,8 @@ from .chunked_upload import (
     ChunkedUploader, UploadDailyLimitExceededError, UploadFileTooLargeError)
 from .keyboards import (
     ApprovalRequest, InlineKeyboard, InteractionEvent, approval_button_request_id, build_approval_keyboard,
-    build_update_prompt_keyboard, parse_approval_button_data, parse_interaction_event,
-    parse_update_prompt_button_data)
+    build_reply_buttons_keyboard, build_update_prompt_keyboard, parse_approval_button_data, parse_interaction_event,
+    parse_reply_button_data, parse_update_prompt_button_data)
 from gateway.platforms._shared import get_scoped_secret as _resolve_qq_secret
 
 
@@ -170,7 +171,8 @@ class QQAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         self._chat_type_map: dict[str, str] = {}  # chat_id → "c2c"|"group"|"guild"|"dm"
         self._pending_responses: dict[str, asyncio.Future] = {}  # request/response correlation
         self._dedup = MessageDeduplicator(max_size=DEDUP_MAX_SIZE, ttl_seconds=DEDUP_WINDOW_SECONDS)
-        self._last_msg_id: dict[str, str] = {}  # last inbound message ID per chat (send_typing)
+        # Last inbound message ID per chat (passive-reply anchor); ``event:<id>`` after a button tap.
+        self._last_msg_id: dict[str, str] = {}
         self._typing_sent_at: dict[str, float] = {}  # typing debounce: chat_id → last send_typing ts
         self._access_token: Optional[str] = None
         self._token_expires_at: float = 0.0
@@ -683,7 +685,8 @@ class QQAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
     async def _default_interaction_dispatch(self, event: InteractionEvent) -> None:
         """Default interaction callback: ``approve:<session_key>:<decision>`` →
         tools.approval.resolve_gateway_approval; ``update_prompt:<answer>`` →
-        ``~/.hermes/.update_response``; anything else is ignored at DEBUG."""
+        ``~/.hermes/.update_response``; ``rb:<label>`` → the tapper's next message
+        (``_handle_reply_button_tap``); anything else is ignored at DEBUG."""
         button_data = event.button_data
         if not button_data:
             return
@@ -723,7 +726,45 @@ class QQAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             self._write_update_response(update_answer, event.operator_openid)
             return
 
+        label = parse_reply_button_data(button_data)
+        if label is not None:
+            await self._handle_reply_button_tap(event, label)
+            return
+
         logger.debug("[%s] Unrecognised button_data %r from interaction %s", self._log_tag, button_data, event.id)
+
+    async def _handle_reply_button_tap(self, event: InteractionEvent, label: str) -> None:
+        """A reply button (``attach_reply_buttons``), already ACKed: its label becomes the tapper's next message in
+        that chat, past the same gate as a typed one. The answer goes out as a passive reply to the tap's event
+        id: QQ limits unprompted messages, and a tap carries no message id."""
+        chat_id, chat_type, allowed = self._reply_tap_chat(event)
+        tap = f"{self._EVENT_ANCHOR}{event.id}"
+        if not allowed:
+            logger.info("[%s] Ignored a reply button tap from %s in %s %s",
+                        self._log_tag, event.operator_openid, event.scene, chat_id)
+            return
+        if self._dedup.is_duplicate(tap):
+            return
+        self._chat_type_map[chat_id] = event.scene  # a send after a restart needs the chat's kind
+        source = self.build_source(chat_id=chat_id, chat_type=chat_type, user_id=event.operator_openid)
+        tapped = self.reply_button_event(source, label, tap_id=tap)
+        await self.handle_message(dataclasses.replace(tapped, reply_anchor_override=tap))
+
+    def _reply_tap_chat(self, event: InteractionEvent) -> tuple[str, str, bool]:
+        """``(chat_id, chat_type, allowed)`` of a tap, as ``_handle_*_message`` key and gate a typed message from
+        the tapper in that chat, so the tap lands in the same session."""
+        operator = event.operator_openid
+        if not operator:
+            return "", "", False
+        if event.scene == "c2c":
+            return operator, "dm", self._is_dm_intake_allowed(operator)
+        if event.scene == "group":
+            chat = event.group_openid
+            return chat, "group", bool(chat) and self._is_group_allowed(chat, operator)
+        if event.scene == "guild":
+            chat = event.channel_id
+            return chat, "group", bool(chat) and self._is_group_allowed(event.guild_id or chat, operator)
+        return "", "", False
 
     @staticmethod
     def _write_update_response(answer: str, operator: str = "") -> None:
@@ -1298,6 +1339,18 @@ class QQAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             raise RuntimeError("HTTP client not initialized — not connected?")
         return self._http_client
 
+    _EVENT_ANCHOR = "event:"  # a reply anchor that is a QQ event id (a button tap), not a message id
+
+    @classmethod
+    def _passive_reply_fields(cls, reply_to: Optional[str]) -> dict[str, str]:
+        """What makes a send a passive reply: ``msg_id`` for an inbound message, ``event_id`` for a button tap
+        (``_EVENT_ANCHOR``). Without either, the send is an unprompted (active) message, which QQ limits."""
+        if not reply_to:
+            return {}
+        if reply_to.startswith(cls._EVENT_ANCHOR):
+            return {"event_id": reply_to[len(cls._EVENT_ANCHOR):]}
+        return {"msg_id": reply_to}
+
     async def _api_request(
         self, method: str, path: str, body: Optional[dict[str, Any]] = None, timeout: float = DEFAULT_API_TIMEOUT,
     ) -> dict[str, Any]:
@@ -1428,8 +1481,7 @@ class QQAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         """Send text (optionally with an inline keyboard) to a c2c user or group."""
         self._next_msg_seq(reply_to or target_id)
         body = self._build_text_body(content, reply_to)
-        if reply_to:
-            body["msg_id"] = reply_to
+        body.update(self._passive_reply_fields(reply_to))
         if keyboard is not None:
             body["keyboard"] = keyboard.to_dict()
         return await self._post_message(self._messages_path(chat_type, target_id), body)
@@ -1450,9 +1502,7 @@ class QQAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         return getattr(self, name) if name else None
 
     async def _send_guild_text(self, channel_id: str, content: str, reply_to: Optional[str] = None) -> SendResult:
-        body: dict[str, Any] = {"content": content[: self.MAX_MESSAGE_LENGTH]}
-        if reply_to:
-            body["msg_id"] = reply_to
+        body: dict[str, Any] = {"content": content[: self.MAX_MESSAGE_LENGTH], **self._passive_reply_fields(reply_to)}
         return await self._post_message(f"/channels/{channel_id}/messages", body)
 
     # ── Inline-keyboard outbound helpers (approval / update-prompt flows) ──
@@ -1512,13 +1562,27 @@ class QQAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
             chat_id, content, build_update_prompt_keyboard(), reply_to=self._last_msg_id.get(chat_id)
         )
 
+    async def attach_reply_buttons(self, chat_id: str, result: SendResult, labels: list[str],
+                                   metadata: Optional[dict[str, Any]] = None) -> None:
+        """Show ``labels`` as buttons under a sent reply (see ``gateway.reply_buttons``). QQ cannot edit a sent
+        message, so one small message carries them, a passive reply to the chat's last inbound message or tap,
+        as the reply was. Raises when QQ cannot show them (no markdown or keyboard permission, a guild channel),
+        so the labels go out as a line instead."""
+        del result, metadata  # nothing to edit, and QQ chats have no threads
+        if not self._markdown_support:
+            raise RuntimeError("QQ shows buttons only on markdown messages")
+        sent = await self.send_with_keyboard(
+            chat_id, "👇", build_reply_buttons_keyboard(labels), reply_to=self._last_msg_id.get(chat_id))
+        if not sent.success:
+            raise RuntimeError(f"QQ did not take the reply buttons: {sent.error}")
+
     def _build_text_body(self, content: str, reply_to: Optional[str] = None) -> dict[str, Any]:
         msg_seq = self._next_msg_seq(reply_to or "default")
         text = content[: self.MAX_MESSAGE_LENGTH]
         if self._markdown_support:
             return {"markdown": {"content": text}, "msg_type": MSG_TYPE_MARKDOWN, "msg_seq": msg_seq}
         body: dict[str, Any] = {"content": text, "msg_type": MSG_TYPE_TEXT, "msg_seq": msg_seq}
-        if reply_to:
+        if reply_to and not reply_to.startswith(self._EVENT_ANCHOR):  # a tap is no message to quote
             body["message_reference"] = {"message_id": reply_to}
         return body
 
@@ -1579,8 +1643,7 @@ class QQAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
                 "msg_type": MSG_TYPE_MEDIA, "media": {"file_info": file_info}, "msg_seq": self._next_msg_seq(chat_id)}
             if caption:
                 body["content"] = caption[: self.MAX_MESSAGE_LENGTH]
-            if reply_to:
-                body["msg_id"] = reply_to
+            body.update(self._passive_reply_fields(reply_to))
             return await self._post_message(self._messages_path(chat_type, chat_id), body)
         except UploadDailyLimitExceededError as exc:
             # Non-retryable quota hit; give the model actionable text.
@@ -1623,7 +1686,7 @@ class QQAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
 
     async def send_typing(self, chat_id: str, metadata=None) -> None:
         """C2C-only input notify, debounced to ~50s (API shows a 60s indicator);
-        needs the last inbound msg_id from ``_last_msg_id``."""
+        needs the last inbound anchor (message or tap) from ``_last_msg_id``."""
         msg_id = self._last_msg_id.get(chat_id)
         now = time.time()
         if (
@@ -1634,7 +1697,7 @@ class QQAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         try:
             body = {
                 "msg_type": MSG_TYPE_INPUT_NOTIFY,
-                "msg_id": msg_id,
+                **self._passive_reply_fields(msg_id),
                 "input_notify": {"input_type": 1, "input_second": self._TYPING_INPUT_SECONDS},
                 "msg_seq": self._next_msg_seq(chat_id)}
             await self._api_request("POST", f"/v2/users/{chat_id}/messages", body)
