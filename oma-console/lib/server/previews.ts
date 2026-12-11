@@ -68,6 +68,11 @@ export function previewToken(campaign: string, name: string, versionNumber: numb
   return `${payload}.${sign(payload)}`;
 }
 
+/** A signed link to one file of a preview version, for a frame, a picture or a download. */
+export function previewFileUrl(campaign: string, name: string, versionNumber: number, path: string) {
+  return `/preview-files/${previewToken(campaign, name, versionNumber)}/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
 const tokenPayload = z.tuple([slug, slug, z.number().int().positive(), z.number().int()]);
 
 export function readPreviewToken(token: string, now = Date.now()) {

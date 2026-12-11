@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { cookies } from "next/headers";
 
+import { BrandSwitcherSlot } from "@/components/brand-switcher-slot";
 import { ConsoleShell } from "@/components/console-shell";
 import { Loading } from "@/components/ui";
 import { chatMinimizedCookie } from "@/lib/chat-panel";
@@ -20,6 +21,7 @@ async function AuthenticatedConsole({ children, conversation }: Props) {
     <ConsoleShell
       email={user.email}
       chatMinimized={chatMinimized}
+      brand={<Suspense fallback={null}><BrandSwitcherSlot /></Suspense>}
       conversation={<Suspense fallback={<Loading label="Loading chat…" />}>{conversation}</Suspense>}
     >
       {children}

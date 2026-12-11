@@ -55,7 +55,8 @@ from .onboarding import (
     confirm_onboarding, onboarding_activity, onboarding_post_media, onboarding_posts, onboarding_progress,
     onboarding_search, request_plan_changes, start_onboarding, steer_plan_revision,
 )
-from .paths import MAX_FILE_SIZE, managed_path, open_directory, read_file, replace_file
+from . import document_design
+from .paths import MAX_FILE_SIZE, managed_path, open_directory, open_relative_file, read_file, relative_path, replace_file
 from .process import run_campaign_command
 from .schedules import campaign_lifecycle_projection, campaign_schedule, project_schedule, update_campaign_schedule
 
@@ -88,31 +89,8 @@ CUSTOM_MCP_PROBE = Lock()
 CAMPAIGN_MODES = ("approve", "control", "yolo")
 
 
-def relative_path(value):
-    if not isinstance(value, str) or len(value) > 512:
-        return None
-    parts = value.split("/")
-    if len(parts) > 16 or any(
-        not part or part.startswith(".") or re.search(r"[\\:#?%\x00-\x1f\x7f]", part)
-        for part in parts
-    ):
-        return None
-    return parts
-
-
 def markdown_path(value):
     return relative_path(value) if isinstance(value, str) and value.endswith(".md") else None
-
-
-@contextmanager
-def open_relative_file(directory, parts):
-    if parts is None:
-        raise WorkspaceError(422, "The workspace file has an invalid path.")
-    # Open every component relative to the record, with symlinks disabled.
-    with ExitStack() as handles:
-        for part in parts[:-1]:
-            directory = handles.enter_context(open_directory(part, directory))
-        yield directory, parts[-1]
 
 
 def read_markdown(directory, reference):
@@ -938,60 +916,6 @@ def default_agent_completion(root, system, user_message, *, max_tokens, timeout,
     if not isinstance(raw, str) or not raw.strip():
         raise WorkspaceError(502, empty)
     return raw
-
-
-def document_layout_messages(request):
-    if (not isinstance(request, dict) or set(request) not in ({"prompt", "message"}, {"prompt", "message", "previous"})
-            or not isinstance(request["prompt"], str) or not 0 < len(request["prompt"]) <= 32_768
-            or not isinstance(request["message"], str) or not 0 < len(request["message"]) <= 50_000
-            or ("previous" in request and (not isinstance(request["previous"], str)
-                                           or not 0 < len(request["previous"]) <= 24_000))):
-        raise WorkspaceError(422, "Check the document layout request.")
-    messages = [{"role": "system", "content": request["prompt"]}, {"role": "user", "content": request["message"]}]
-    if "previous" in request:
-        # Let the model fix its own component tree while keeping the saved Markdown in its original user turn.
-        messages.extend([
-            {"role": "assistant", "content": request["previous"]},
-            {"role": "user", "content": "Repair that draft using the validation feedback. Return the complete OpenUI program."},
-        ])
-    return messages
-
-
-def stream_document_layout(root, messages):
-    """Yield the default profile's OpenUI page as the model writes it."""
-    from agent.auxiliary_client import call_llm
-    from agent.runtime_scope import bind_profile_scope
-    from hermes_cli.oma_campaigns.install import default_home
-
-    home = default_home()
-    if home != root.parent.resolve():
-        raise WorkspaceError(503, "Page design needs oma-agent’s default profile.")
-    try:
-        with bind_profile_scope(home):
-            result = call_llm(messages=messages, tools=[], max_tokens=8000, timeout=90.0,
-                              reasoning_config={"enabled": False}, stream=True)
-            # Some provider shims ignore stream=True and return the completed response.
-            if hasattr(result, "choices"):
-                choice = result.choices[0] if result.choices else None
-                if getattr(choice, "finish_reason", None) == "length":
-                    raise WorkspaceError(502, "The default agent reached its response limit before finishing the page. Try again.")
-                text = getattr(getattr(choice, "message", None), "content", None)
-                if isinstance(text, str) and text:
-                    yield text
-                return
-            for chunk in result:
-                choices = getattr(chunk, "choices", None) or []
-                if not choices:
-                    continue
-                text = getattr(getattr(choices[0], "delta", None), "content", None)
-                if isinstance(text, str) and text:
-                    yield text
-                if getattr(choices[0], "finish_reason", None) == "length":
-                    raise WorkspaceError(502, "The default agent reached its response limit before finishing the page. Try again.")
-    except WorkspaceError:
-        raise
-    except Exception:
-        raise WorkspaceError(502, "The default agent’s model request failed. Check its provider settings and try again.") from None
 
 
 def monitoring_completion(root):
@@ -2824,24 +2748,36 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.reply(200, result)
 
     def post_document_layout(self):
-        """Stream newline-delimited JSON events: delta text as the model writes, then done or error."""
-        try:
-            if self.headers.get_content_type() != "application/json":
-                raise WorkspaceError(415, "Page design requires a JSON request.")
-            # The source, prompt, and optional repair draft are bounded in characters, not encoded JSON bytes.
-            messages = document_layout_messages(self.read_update(768 * 1024))
-            if not self.server.layout_lock.acquire(blocking=False):
-                raise WorkspaceError(429, "oma-agent is designing another page. Try again in a moment.")
-        except (ValueError, RecursionError):
-            self.reply(400, {"message": "Invalid workspace request."})
-            return
-        except WorkspaceError as error:
-            self.reply(error.status, {"message": str(error)})
-            return
-        except OSError:
-            self.reply(503, {"message": "Could not read the agent workspace."})
-            return
+        """Stream newline-delimited JSON events: brand file reads and delta text, then done or error."""
+        with ExitStack() as handles:
+            try:
+                if self.headers.get_content_type() != "application/json":
+                    raise WorkspaceError(415, "Page design requires a JSON request.")
+                # The source, prompt, and optional repair draft are bounded in characters, not encoded JSON bytes.
+                messages, brand = document_design.layout_request(self.read_update(768 * 1024))
+                brand_dir = None
+                if brand is not None:
+                    if not valid_id(brand):
+                        raise WorkspaceError(404, "This brand was not found.")
+                    workspace = handles.enter_context(open_directory(self.server.root))
+                    brand_dir = handles.enter_context(open_editable_record(workspace, "brands", brand))[0]
+                if not self.server.layout_lock.acquire(blocking=False):
+                    raise WorkspaceError(429, "oma-agent is designing another page. Try again in a moment.")
+            except (ValueError, RecursionError):
+                self.reply(400, {"message": "Invalid workspace request."})
+                return
+            except WorkspaceError as error:
+                self.reply(error.status, {"message": str(error)})
+                return
+            except FileNotFoundError:
+                self.reply(404, {"message": "This brand was not found."})
+                return
+            except OSError:
+                self.reply(503, {"message": "Could not read the agent workspace."})
+                return
+            self.stream_document_layout(messages, brand_dir)
 
+    def stream_document_layout(self, messages, brand_dir):
         def send(event):
             self.wfile.write(json.dumps(event).encode() + b"\n")
             self.wfile.flush()
@@ -2853,11 +2789,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.close_connection = True
             size = 0
-            for text in stream_document_layout(self.server.root, messages):
-                size += len(text)
-                if size > 24_000:
-                    raise WorkspaceError(502, "The default agent returned a page that exceeds the layout limit.")
-                send({"type": "delta", "text": text})
+            for event in document_design.stream_layout(self.server.root, messages, brand_dir):
+                if event["type"] == "delta":
+                    size += len(event["text"])
+                    if size > document_design.MAX_PROGRAM:
+                        raise WorkspaceError(502, "The default agent returned a page that exceeds the layout limit.")
+                send(event)
             if not size:
                 raise WorkspaceError(502, "The default agent returned an empty page. Try again.")
             send({"type": "done"})

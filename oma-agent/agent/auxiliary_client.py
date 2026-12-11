@@ -1755,7 +1755,16 @@ class _AnthropicCompletionsAdapter:
             # the fast get_final_message path.
             on_stream_event=(_anthropic_aux_stream_event_hook() if _aux_progress_active() else None),
         )
-        _nr = get_transport("anthropic_messages").normalize_response(response, strip_tool_prefix=self._is_oauth)
+        # Aux callers may declare request-local tools the registry doesn't know; name them so the
+        # OAuth ``mcp__`` wire prefix still reverses to what the caller declared.
+        _declared = [
+            tool["function"]["name"] for tool in kwargs.get("tools") or []
+            if isinstance(tool, dict) and isinstance(tool.get("function"), dict)
+            and isinstance(tool["function"].get("name"), str)
+        ]
+        _nr = get_transport("anthropic_messages").normalize_response(
+            response, strip_tool_prefix=self._is_oauth, declared_tool_names=_declared,
+        )
         usage = None
         if hasattr(response, "usage") and response.usage:
             prompt_tokens = getattr(response.usage, "input_tokens", 0) or 0

@@ -144,6 +144,45 @@ class TestAnthropicOAuthAliasRoundTrip:
         assert result.tool_calls[0].name == "mcp_chat_history_lookup"
 
 
+class TestRequestDeclaredToolNames:
+    """Auxiliary callers declare request-local tools the registry never sees (the brand page
+    designer's ``read_brand_file``). Under OAuth they go out as ``mcp__<name>`` and must come back
+    as the declared name, or the caller's own dispatch rejects every call as unknown."""
+
+    def test_declared_request_tool_round_trips_without_registry_entry(self):
+        from agent.transports.anthropic import AnthropicTransport
+        response = _make_response(_make_tool_use_block("mcp__read_brand_file"), stop_reason="tool_use")
+        with patch("tools.registry.registry", _FakeRegistry(set())):
+            result = AnthropicTransport().normalize_response(
+                response, strip_tool_prefix=True, declared_tool_names=["read_brand_file"])
+        assert result.tool_calls[0].name == "read_brand_file"
+
+    def test_auxiliary_oauth_adapter_returns_the_declared_names(self):
+        from agent.auxiliary_client import _AnthropicCompletionsAdapter
+        sent = {}
+
+        def create(**kwargs):
+            sent.update(kwargs)
+            wire = kwargs["tools"][1]["name"]
+            return _make_response(
+                _make_tool_use_block(wire, input_data={"path": "config.yaml"}), stop_reason="tool_use")
+
+        client = SimpleNamespace(messages=SimpleNamespace(create=create))
+        tools = [
+            {"type": "function", "function": {"name": name, "description": "d",
+                                               "parameters": {"type": "object", "properties": {}}}}
+            for name in ("list_brand_files", "read_brand_file")
+        ]
+        with patch("tools.registry.registry", _FakeRegistry(set())):
+            result = _AnthropicCompletionsAdapter(client, "claude-sonnet-4-6", is_oauth=True).create(
+                messages=[{"role": "user", "content": "Design the page"}], tools=tools, max_tokens=512)
+
+        assert sorted(tool["name"] for tool in sent["tools"]) == ["mcp__list_brand_files", "mcp__read_brand_file"]
+        call = result.choices[0].message.tool_calls[0]
+        assert call.function.name == "read_brand_file"
+        assert call.function.arguments == '{"path": "config.yaml"}'
+
+
 
 
 

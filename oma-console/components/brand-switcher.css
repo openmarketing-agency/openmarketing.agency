@@ -1,0 +1,101 @@
+/* The brand under the rail's logo, and its menu beside the rail: values from the rail design, on cool greys. */
+
+.brsw {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 56px;
+  margin: 2px 0 8px;
+  padding: 0 4px 0 2px;
+  border: 0;
+  border-radius: 16px;
+  background: #f5f7f8;
+  box-shadow: inset 0 0 0 1px rgba(10, 37, 48, 0.06);
+  color: var(--ds-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.brsw:hover, .brsw[aria-expanded="true"] { background: #eef2f3; }
+.brsw:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: -2px; }
+
+/* The brand's tile: its first letter on the navy cushion. */
+.brt {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: linear-gradient(180deg, var(--harbor-navy) 0%, var(--ds-ink) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 12px -8px rgba(10, 37, 48, 0.6);
+  color: #fff;
+  font-family: var(--ds-display);
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1;
+}
+/* The company's own icon fills the tile once it has loaded; one with a clear background sits on white. */
+.brt { position: relative; overflow: hidden; }
+.brt img { object-fit: contain; opacity: 0; transition: opacity 0.15s ease; }
+.brt[data-icon] { background: #fff; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.08), 0 6px 12px -8px rgba(10, 37, 48, 0.45); }
+.brt[data-icon] img { opacity: 1; }
+.brt.big { width: 48px; height: 48px; font-size: 23px; }
+.brt.hero { width: 84px; height: 84px; border-radius: 24px; font-size: 42px; }
+
+.brn { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.brn strong { overflow: hidden; font-size: 15px; font-weight: 800; text-overflow: ellipsis; }
+.brn small { overflow: hidden; color: var(--ds-faint); font-size: 12px; font-weight: 600; text-overflow: ellipsis; }
+.brc { flex: none; margin-left: auto; color: var(--ds-faint); }
+
+.brm {
+  position: fixed;
+  z-index: 40;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 300px;
+  padding: 10px;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.08), 0 30px 50px -24px rgba(10, 37, 48, 0.45);
+  color: var(--ds-ink);
+  font-family: Figtree, system-ui, sans-serif;
+  animation: brand-menu-in 0.18s ease;
+}
+/* In the phone drawer the menu opens in place, under the brand. */
+.brm[data-inline] { position: static; width: auto; margin: -4px 0 8px; box-shadow: inset 0 0 0 1px rgba(10, 37, 48, 0.08); }
+@keyframes brand-menu-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .brm { animation: none; } .brt img { transition: none; } }
+
+.brm-h { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; padding: 6px 6px 12px; border-bottom: 1px solid var(--ds-rule); }
+.brm-h > div { min-width: 0; }
+.brm-h strong { display: block; overflow: hidden; font-family: var(--ds-display); font-size: 18px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.brm-h small { color: var(--ds-faint); font-size: 12.5px; font-weight: 600; }
+.brm-x {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ds-well);
+  color: var(--ds-ink);
+  cursor: pointer;
+}
+.brm-x:hover { background: #eef2f3; }
+
+.brm-i { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 13px; color: var(--ds-ink); text-decoration: none; }
+.brm-i:hover, .brm-i[aria-current="page"] { background: #f5f7f8; color: var(--ds-ink); }
+.brm-i:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: -2px; }
+.brm-i svg { flex: none; color: var(--ds-muted); }
+.brm-i b { display: block; font-size: 14.5px; font-weight: 800; }
+.brm-i small { color: var(--ds-faint); font-size: 12.5px; }
