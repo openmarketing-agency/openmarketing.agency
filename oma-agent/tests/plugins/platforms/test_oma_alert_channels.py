@@ -5,11 +5,14 @@ so these tests cover what reaches the person, how they act on it, and what then 
 """
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
+from gateway.config import Platform
 from gateway.oma_notifications import OmaNotifications
 from hermes_cli import kanban_db
+from hermes_cli.kanban_db_dispatch import WORKER_OUTPUT_SEP
 from hermes_cli.config import atomic_config_write
 from hermes_cli.kanban_db_connect import connect_closing
 from hermes_cli.oma_campaigns.source import read_mapping
@@ -24,8 +27,14 @@ DRAFT = {
     "platform": "x", "kind": "post", "account": {"id": "acct", "handle": "clozva"},
     "content": {"title": "Launch day post", "text": "Charms, your mix.\n\nComment CHARM for the guide."},
 }
-APPROVAL = "📝 A publication needs approval"
-BLOCKER = "⛔ A task is blocked"
+APPROVAL = "📝 A draft is waiting for your approval"
+BLOCKER = "❓ A task is waiting for your answer"
+BLOCKED = "⛔ A task is blocked"
+QUESTION = "💬 An OMA Console chat needs your input"
+# A newsletter draft as the agent writes it: markup, a comment, a hidden preheader, a table layout.
+NEWSLETTER = ('<!-- PRESENT: edition 7 --><table><tr><td><div style="display:none">Preheader for inboxes</div>'
+              '<h1>Spring charms are here</h1><p>Mix &amp; match <b>five</b> new charms.</p>'
+              '<p><a href="https://shop.example.test">Shop the drop</a></p></td></tr></table>')
 
 
 @pytest.fixture
@@ -110,3 +119,77 @@ async def test_every_channel_comments_on_then_unblocks_a_task(channel, workspace
     await channel.act(blocker, "Unblock", "unblock")
     with connect_closing(board="default") as conn:
         assert kanban_db.get_task(conn, task).status != "blocked", describe(channel)
+
+
+def blocked_task(title: str, **block) -> str:
+    """A task on the default board, blocked with ``block``; with no ``block`` it is created on hold."""
+    with connect_closing(board="default") as conn:
+        if not block:
+            return kanban_db.create_task(conn, title=title, initial_status="blocked")
+        task = kanban_db.create_task(conn, title=title, assignee="worker")
+        assert kanban_db.block_task(conn, task, **block)
+        return task
+
+
+def shown(channel) -> str:
+    """Everything OMA sent to the person, as they read it."""
+    return "\n".join(message.shown for message in channel.alerts())
+
+
+@pytest.mark.asyncio
+async def test_every_channel_says_a_stopped_worker_in_plain_words(channel, workspace):
+    home, _, _ = workspace
+    blocked_task("Write the launch thread",
+                 reason=f"pid 2718 exited with code 1{WORKER_OUTPUT_SEP}'Session: local-0f3a9c'")
+    await deliver(home, channel)
+    notice = channel.alert(BLOCKED)
+    assert "Write the launch thread · Default" in notice.text, describe(channel)
+    assert "The worker stopped before it finished." in notice.text
+    for raw in ("pid 2718", "exited with code", "Session:", "local-0f3a9c", "Worker's last output"):
+        assert raw not in shown(channel), f"{raw!r} reached the person: {describe(channel)}"
+
+
+@pytest.mark.asyncio
+async def test_every_channel_says_why_a_task_made_on_hold_waits(channel, workspace):
+    home, _, _ = workspace
+    blocked_task("Send the partner email")
+    await deliver(home, channel)
+    notice = channel.alert(BLOCKED)
+    assert "This task starts on hold and waits for you." in notice.text, describe(channel)
+    assert "initial_status" not in shown(channel)
+
+
+@pytest.mark.asyncio
+async def test_every_channel_shows_a_newsletter_draft_as_its_words(channel, workspace):
+    home, source, _ = workspace
+    newsletter = {"platform": "listmonk", "kind": "post", "account": {"id": "list"},
+                  "content": {"title": "Edition 7", "text": NEWSLETTER}}
+    with connect_campaign_data(source / "campaigns" / "demo", write=True) as conn:
+        conn.execute("UPDATE publication_revisions SET draft = ? WHERE publication_id = ?",
+                     (json.dumps(newsletter), PUBLICATION))
+    await deliver(home, channel)
+    approval = channel.alert(APPROVAL)
+    assert "Spring charms are here" in approval.text, describe(channel)
+    assert "Mix & match five new charms." in approval.text and "Shop the drop" in approval.text
+    for markup in ("<", "PRESENT", "Preheader"):
+        assert markup not in approval.text, f"{markup!r} reached the person: {describe(channel)}"
+
+
+@pytest.mark.asyncio
+async def test_every_channel_shows_each_console_choice_in_full(channel, workspace):
+    home, _, _ = workspace
+    choices = [f"Plan {n}: post the launch thread from the brand account at {n + 8}am, reply to every comment "
+               f"for an hour, then pin the thread to the profile for the rest of the week (Recommended)"
+               for n in range(1, 11)]
+    runner = channel.runner()
+    prompt = {"question": "Which launch plan should the social agent follow?", "choices": choices}
+    runner.adapters[Platform.API_SERVER] = SimpleNamespace(
+        _oma_console_prompts={"run-1": {("prompt-1", 1): ("clarify", prompt)}})
+    await OmaNotifications(home).tick(runner)
+    text = shown(channel)
+    for number, choice in enumerate(choices, 1):
+        assert f"{number}. {choice}" in text, f"choice {number} was cut: {describe(channel)}"
+    if channel.has_buttons:
+        assert any(label == "Answer" for message in channel.alerts(QUESTION) for label, _ in message.buttons)
+    else:
+        assert "send: comment " in text

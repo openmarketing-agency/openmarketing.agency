@@ -316,7 +316,7 @@ class SlackChannel(FakeChannel):
         return {**super().destination(), "scope_id": self.team_id}
 
     async def _post(self, channel, text="", blocks=None, **_kwargs):
-        body, buttons = text, []
+        body, buttons = html.unescape(text), []  # mrkdwn escapes &, < and >; the person reads them plain
         for block in blocks or ():
             if block.get("type") == "section":
                 body = html.unescape(block["text"]["text"])
