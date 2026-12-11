@@ -62,14 +62,15 @@ const playbook = {
 };
 const workspace = { brands: [brand], playbooks: [playbook], campaigns } as unknown as AgentWorkspace;
 
-test("the rail puts the brand, the playbook and the assets agents made under Brand", () => {
+test("the rail puts the brand and the playbook under Brand, and the assets agents made under Assets", () => {
   const at = (path: string) => railDestinationOf(path)?.label;
   assert.equal(at("/brand"), "Brand");
   assert.equal(at("/brand/playbook"), "Brand");
+  assert.equal(at("/brand/assets"), "Brand");
   assert.equal(at("/workspace/brands/fernway"), "Brand");
   assert.equal(at("/workspace/playbooks/fernway-plan"), "Brand");
-  assert.equal(at("/previews"), "Brand");
-  assert.equal(at("/previews/launch/hero"), "Brand");
+  assert.equal(at("/previews"), "Assets");
+  assert.equal(at("/previews/launch/hero"), "Assets");
   assert.equal(at("/workspace/agents/writer"), "Campaigns");
   assert.equal(at("/campaigns/launch"), "Campaigns");
   assert.equal(at("/dashboard"), "Campaigns");
