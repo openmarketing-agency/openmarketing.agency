@@ -60,8 +60,8 @@ export function CampaignPlan({ campaign, agentIds, original, planLayout }: {
         )}
         {flow && (
           <section className="pln-card" aria-labelledby="pln-steps">
-            <div className="pln-head"><h2 id="pln-steps">How it runs</h2><span>The plan at a glance. Open a phase to see its steps.</span></div>
-            <PlanFlowView flow={flow} agents={flowAgents(agentIds, campaign.orchestrator)}
+            <div className="pln-head"><h2 id="pln-steps">What it does</h2><span>The campaign at a glance. Open a step to see that part of the plan.</span></div>
+            <PlanFlowView flow={flow} plans={campaign.plans} agents={flowAgents(agentIds, campaign.orchestrator)}
               tools={Object.fromEntries(tools.map((tool) => [tool.id, { name: tool.name, slug: tool.slug }]))} />
           </section>
         )}

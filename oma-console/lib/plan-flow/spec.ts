@@ -1,6 +1,7 @@
 /**
- * The plan flow: an overview of a campaign plan, told as a one-way path of small cards (icon, title, agent), phase
- * by phase, ending at the goal. The team lead writes it next to the plan's long text; the details stay there.
+ * The plan flow: what a campaign does, told as its main loop in a few cards. Each card says in one line what that
+ * step does, who does it and how often, and what it hands to the next card; the goal says what it is all for.
+ * The team lead writes it next to the plan's long text, which keeps the details.
  * Self-contained on purpose (zod only, no console imports), so it can move into its own package.
  */
 
@@ -34,38 +35,42 @@ export function glyphStage(glyph: Glyph): GlyphStage {
 /** The reserved agent name for a step a person does, such as merging a pull request. */
 export const PERSON = "you";
 
-// A card is read at a glance, so it has a short title and nothing else to read; the plan's own text has the
-// details. A plan has as many phases and cards as it needs.
+// Each card is read at a glance: a short title and one line on what it does. The plan's own text has the details.
 const line = (max: number) => z.string().trim().min(1).max(max);
 const slug = z.string().trim().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "Use a lowercase id, such as technical-auditor");
 
 export const planFlowStep = z.object({
-  /** Two or three words, such as "Fix list" or the tool's name. */
+  /** The thing made or done, in two or three words, or the tool's name: "Brand kit", "Drafts", "Discord". */
   title: line(28),
-  /** The agent's role as the campaign names it (orchestrator, technical-auditor), or "you" for a person's step. */
+  /** What this step does, in one plain line: "Writes each post for its channel, ready for approval." */
+  text: line(72),
+  /** The agent's role as the campaign names it (orchestrator, content-lead), or "you" for a person's step. */
   agent: slug,
-  /** The campaign tool that does the work; its logo is the card's tile. */
-  tool: slug.optional(),
+  /** The campaign tool that does the work, or up to four when the step goes out on several; their logos are the tile. */
+  tool: z.union([slug, z.array(slug).min(1).max(4)]).optional(),
   /** The step icon when no tool does the work. */
   glyph: z.enum(glyphs).optional(),
+  /** How often or when: "First", "Per post", "Weekly", "On approval". */
+  when: line(16).optional(),
+  /** What the next card receives: "Drafts", "Media", "Pull request". */
+  handoff: line(16).optional(),
   /** The plan items (1-based) this card stands for, shown when the card is opened. */
   from: z.array(z.number().int().min(1).max(32)).max(12).optional(),
 }).strict().refine((step) => step.tool || step.glyph, { message: "Give the step a tool or a glyph", path: ["glyph"] });
 
-export const planFlowPhase = z.object({
-  /** The phase's name, such as "Baseline". */
-  name: line(24),
-  /** When it happens, such as "Weeks 0–2". */
-  when: line(24).optional(),
-  steps: z.array(planFlowStep).min(1),
-}).strict();
-
 export const planFlowSchema = z.object({
-  phases: z.array(planFlowPhase).min(1),
-  /** What the plan is for, in one short sentence. */
+  /** The campaign's main loop, in the order the work happens: usually four to six cards. */
+  steps: z.array(planFlowStep).min(1),
+  /** What brings the work back to the first card, when it repeats: "Next week". */
+  loop: line(16).optional(),
+  /** What the campaign is for, in one short sentence. */
   goal: line(120),
 }).strict();
 
 export type PlanFlow = z.infer<typeof planFlowSchema>;
-export type PlanFlowPhase = z.infer<typeof planFlowPhase>;
 export type PlanFlowStep = z.infer<typeof planFlowStep>;
+
+/** The tools a step names, as a list. */
+export function stepTools(step: Pick<PlanFlowStep, "tool">): string[] {
+  return step.tool === undefined ? [] : Array.isArray(step.tool) ? step.tool : [step.tool];
+}
