@@ -431,10 +431,11 @@ def is_host_excluded_by_no_proxy(hostname: str, no_proxy_value: str | None = Non
 import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Any, Callable, Awaitable, Tuple, Union
+from typing import TYPE_CHECKING, Dict, List, Optional, Any, Callable, Awaitable, Sequence, Tuple, Union
 
 if (_checkout_root := str(Path(__file__).resolve().parents[2])) not in sys.path:
     sys.path.append(_checkout_root)  # append, never prepend: never shadow same-named installed packages
+from gateway import draft_pictures, reply_buttons
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.helpers import fence_state_after, reply_file_off, try_reply_file, typing_metadata_for_turn, sender_may_see_activity, typing_pause_key, typing_refresh_wanted
 from gateway.platforms.base_post_delivery import run_post_delivery_callback
@@ -1517,6 +1518,7 @@ class _ExtractedResponse:
     local_files: list
     force_document_attachments: bool
     pre_extract: str
+    buttons: list = dataclasses.field(default_factory=list)  # reply-button labels (``gateway.reply_buttons``)
 
 
 _PLAINTEXT_GATEWAY_RESTART_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -1822,6 +1824,9 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
     # ``hermes gateway migrate`` can tell "URL changes" from "this profile would be skipped" as new
     # HTTP-inbound adapters gain the prefix.
     serves_profile_prefix: bool = False
+    # Shows photos in the chat: a reply that links a draft waiting for approval is followed by the
+    # draft's picture (gateway/draft_pictures.py).
+    sends_draft_pictures: bool = False
     # Back-reference to the running ``GatewayRunner`` (set by gateway/run.py); ``build_source``
     # resolves the inbound profile via ``runner._profile_name_for_source``.
     gateway_runner = None  # type: ignore[assignment]
@@ -4188,12 +4193,27 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
 
     async def _send_final_text(
         self, event: MessageEvent, session_key: str, text_content: str, metadata: dict[str, Any],
-        is_ephemeral_response: bool, ephemeral_ttl: int, record_delivery: Callable) -> None:
-        """Normal-lane final: the ledger bracket plus the message-id owner's ephemeral delete."""
+        is_ephemeral_response: bool, ephemeral_ttl: int, record_delivery: Callable,
+        buttons: Sequence[str] = ()) -> None:
+        """Normal-lane final: the ledger bracket, its reply buttons and draft pictures, and the message-id owner's
+        ephemeral delete."""
         result, delivery_adapter = await self.send_final_ledgered(
             event, session_key, text_content, metadata,
             reply_to=_reply_anchor_for_event(event), is_ephemeral_response=is_ephemeral_response)
         record_delivery(result)
+        attach = getattr(delivery_adapter, "attach_reply_buttons", None)
+        if buttons and callable(attach) and getattr(result, "success", False):
+            try:  # the reply landed; its buttons are a convenience on top
+                await attach(event.source.chat_id, result, list(buttons))
+            except Exception:
+                logger.warning("[%s] Could not add reply buttons for %s", self.name, event.source.chat_id, exc_info=True)
+        if getattr(delivery_adapter, "sends_draft_pictures", False) and getattr(result, "success", False) \
+                and draft_pictures.linked(text_content):
+            # Drawing an email takes a few seconds: the turn finishes without waiting for its picture.
+            task = asyncio.create_task(draft_pictures.send_after_reply(
+                delivery_adapter, event.source.chat_id, text_content, metadata))
+            delivery_adapter._background_tasks.add(task)
+            task.add_done_callback(delivery_adapter._background_tasks.discard)
         if ephemeral_ttl and ephemeral_ttl > 0 and result.success and result.message_id:
             delivery_adapter._schedule_ephemeral_delete(event.source.chat_id, result.message_id, ephemeral_ttl)
 
@@ -4269,6 +4289,9 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
             # shares MEDIA_TAG_CLEANUP_RE, so a MEDIA: tag with an unknown extension is intentionally left in
             # the body for extract_local_files below to pick up rather than silently dropped (#34517).
             text_content = _strip_media_directives(text_content).strip()
+            text_content, buttons = reply_buttons.extract(text_content)
+            if buttons and not callable(getattr(self, "attach_reply_buttons", None)):
+                text_content, buttons = f"{text_content}\n\n{reply_buttons.as_text(buttons)}".strip(), []
             if images:
                 logger.info("[%s] extract_images found %d image(s) in response (%d chars)", self.name, len(images), len(response))
             local_files = []
@@ -4291,7 +4314,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         # `if text_content` guard below then drops it silently. Recover on every platform (#33842 was
         # Discord-only); the guard avoids duplicating an attachment.
         if not (text_content or images or local_files or media_files):
-            _recovered = _strip_media_directives(response).strip()
+            _recovered = reply_buttons.extract(_strip_media_directives(response))[0].strip()
             if _recovered:
                 logger.warning("[%s] response_delivery_recovered: extract pipeline "
                                "reduced a non-empty response (%d chars) to empty with "
@@ -4299,7 +4322,8 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                                len(pre_extract), event.source.chat_id)
                 text_content = _recovered
         return footer_onto_photo_caption(self, _ExtractedResponse(text_content=text_content, images=images, media_files=media_files,
-            local_files=local_files, force_document_attachments=force_document, pre_extract=pre_extract), _IMAGE_EXTS)  # #74547
+            local_files=local_files, force_document_attachments=force_document, pre_extract=pre_extract,
+            buttons=buttons), _IMAGE_EXTS)  # #74547
 
     async def _fire_post_delivery_callback(self, session_key: str, generation: int | None) -> None:
         """Run the turn's post-delivery slot; ``generation`` is read as its handler returns (#100061)."""
@@ -4405,7 +4429,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                 if text_content and not _tts_caption_delivered:
                     await self._send_final_text(
                         event, session_key, text_content, _final_thread_metadata,
-                        is_ephemeral_response, _ephemeral_ttl, _record_delivery)
+                        is_ephemeral_response, _ephemeral_ttl, _record_delivery, buttons=extracted.buttons)
                 await self._deliver_attachments(
                     event, extracted, _final_thread_metadata,
                     anything_sent=delivery_attempted or _tts_caption_delivered,
