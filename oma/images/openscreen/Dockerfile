@@ -42,4 +42,6 @@ USER openscreen
 
 ENV DISPLAY=:99 MEDIA_ROOT=/srv/oma-media PORT=8931 PLAYWRIGHT_FROM=/opt/openscreen-bridge/package.json
 EXPOSE 8931
-ENTRYPOINT ["/usr/bin/tini", "--", "/opt/openscreen-bridge/entrypoint.sh"]
+# -s: the catalog's compose adds Docker's own init as PID 1, so tini is not PID 1 and must register as
+# a subreaper to collect Electron's orphaned processes (and to start without a warning).
+ENTRYPOINT ["/usr/bin/tini", "-s", "--", "/opt/openscreen-bridge/entrypoint.sh"]

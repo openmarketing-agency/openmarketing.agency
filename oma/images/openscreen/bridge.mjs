@@ -26,7 +26,7 @@
 //
 // Logging: one JSON object per line on stderr, so `docker logs` can be read or parsed.
 // Every line has `ts` and `event`. Events:
-//   bridge_start, upstream_connected, upstream_exited, upstream_stderr, listening,
+//   bridge_start, upstream_connected, upstream_exited, upstream_failed, upstream_stderr, listening,
 //   http_rejected (401/404/405/413/400), tool_refused (path policy), default_applied,
 //   file_get, file_put (path, bytes, ms, ok),
 //   tool_call (one per call: tool, ms, ok, args summary, result summary).
@@ -80,7 +80,14 @@ async function connectUpstream() {
 	const transport = new StdioClientTransport({ command: EXE, args: ["--no-sandbox", "mcp"], env: { ...process.env }, stderr: "pipe" });
 	// OpenScreen's own diagnostics (Chromium, D-Bus, Vulkan) are annotated line by line.
 	createInterface({ input: transport.stderr }).on("line", (line) => line.trim() && log("upstream_stderr", { line }));
-	transport.onclose = () => { log("upstream_exited", { note: "reconnects on the next call; open projects are lost" }); upstream = null; };
+	transport.onclose = () => {
+		log("upstream_exited", { note: "reconnecting now; open projects are lost" });
+		upstream = null;
+		// Reconnect at once, not on the next call: /health stays 503 until then, and a person waits on
+		// it ("starting"). If OpenScreen cannot start again, the bridge ends and so does the container,
+		// which Docker then starts again from a clean state.
+		setTimeout(() => getUpstream().catch(fail), 2000).unref();
+	};
 	const t0 = Date.now();
 	await client.connect(transport, { timeout: 120000 });
 	const { tools } = await client.listTools();
@@ -337,5 +344,9 @@ httpServer.requestTimeout = 0;
 httpServer.headersTimeout = 60000;
 httpServer.keepAliveTimeout = 65000;
 
-await getUpstream();
+function fail(error) {
+	log("upstream_failed", { error: String(error?.message ?? error), note: "the container starts again" });
+	process.exit(1);
+}
+await getUpstream().catch(fail);
 httpServer.listen(PORT, "0.0.0.0", () => log("listening", { url: `http://0.0.0.0:${PORT}/mcp` }));
