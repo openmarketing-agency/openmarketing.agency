@@ -232,8 +232,9 @@ Google Chat renders a limited markdown subset:
 | Supported | Not supported |
 |-----------|---------------|
 | `*bold*`, `_italic_`, `~strike~`, `` `code` `` | Headings, lists |
-| Inline images via URL | Interactive Card v2 buttons (v1 of this gateway) |
-| Native file attachments (after `/setup-files` — see Step 10) | Native voice notes / circular video notes |
+| Inline images via URL | Native voice notes / circular video notes |
+| Native file attachments (after `/setup-files` — see Step 10) | |
+| Reply buttons on the agent's messages (Card v2) | |
 
 The agent's system prompt includes a Google Chat–specific hint so it knows these
 limits and avoids formatting that won't render.
