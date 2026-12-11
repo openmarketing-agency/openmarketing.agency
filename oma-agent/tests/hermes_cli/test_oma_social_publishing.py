@@ -430,3 +430,37 @@ def test_the_console_saves_reply_approval_with_the_mode(bundle, monkeypatch):
                 {"revision": revision, "mode": "approve", "captchas": "always"}):
         with pytest.raises(server.WorkspaceError):
             server.update_campaign_mode(source, "demo", bad)
+
+
+def test_every_post_gets_its_own_image_or_video(bundle, clock):
+    from hermes_cli.oma_workspace import previews
+
+    home = _campaign(bundle)
+    media = {"asset_id": "hero", "kind": "image", "alt_text": "A lime clog.", "preview": _published_preview(home)}
+    first = publications.save_publication(home, "demo", AUTHOR, {**_post("instagram", media=[media]), "account": {"id": "1"}})
+    # The same bytes under another preview name are the same picture.
+    copy = home / "copy-out"
+    copy.mkdir()
+    (copy / "again.jpg").write_bytes(b"\xff\xd8\xff\xe0 jpeg bytes")
+    previews.publish("demo", "hero-again", copy, title="Hero again", entry="again.jpg", home=home)
+    again = {**media, "asset_id": "again", "preview": {"name": "hero-again", "version": 1, "file": "again.jpg"}}
+    for reused in (media, again):
+        with pytest.raises(publications.PublicationError, match=f"already used by publication {first['id']}") as refused:
+            publications.save_publication(home, "demo", AUTHOR, {**_post("threads", "Another post", media=[reused]),
+                                                                  "account": {"id": "1"}})
+        assert refused.value.status == 422
+    with pytest.raises(publications.PublicationError, match="same file as hero in this post"):
+        publications.save_publication(home, "demo", AUTHOR, {**_post("instagram", media=[media, again]), "account": {"id": "1"}})
+    linked = {"asset_id": "web", "kind": "image", "alt_text": "Shot", "url": "https://cdn.example.com/shot.jpg"}
+    publications.save_publication(home, "demo", AUTHOR, {**_post("threads", media=[linked]), "account": {"id": "1"}})
+    with pytest.raises(publications.PublicationError, match="already used"):
+        publications.save_publication(home, "demo", AUTHOR, {**_post("threads", "Another post", media=[linked]),
+                                                             "account": {"id": "1"}})
+    # The very same post saved for a second account is one post with two destinations.
+    assert publications.save_publication(home, "demo", AUTHOR, {**_post("threads", media=[linked]), "account": {"id": "2"}})
+    # A new revision of the same post keeps its media, and a deleted post frees it.
+    publications.save_publication(home, "demo", AUTHOR, {**_post("instagram", text="New words", media=[media]),
+                                                         "account": {"id": "1"}}, publication_id=first["id"], revision=1)
+    publications.delete_publication(home, "demo", first["id"], 2, "operator")
+    assert publications.save_publication(home, "demo", AUTHOR, {**_post("threads", "Another post", media=[media]),
+                                                                "account": {"id": "1"}})

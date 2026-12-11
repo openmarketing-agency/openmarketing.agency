@@ -36,7 +36,8 @@ Pick the media that serves the brief and works with the tools at hand. These are
 
 - Use verified photos, screenshots, or recordings to show how the product actually looks or works. Use generated mockups for illustration, clearly distinguished from real screenshots, demos, or evidence.
 - Use only audio the brand owns or licenses. The APIs can't add a platform's music library.
-- Label AI-made media where the platform requires it, and note each file's source in the task.
+- Label AI-made media only as [AI-made images and video](#ai-made-images-and-video) says, and note each file's source in the task.
+- Never use the same image or video in two posts: see [One asset, one post](#one-asset-one-post).
 - For delivery, give each item in `content.media` its `alt_text` and either a public HTTPS `url` or, on Instagram, Facebook, Threads and Pinterest, a published campaign preview file: `"preview": {"name": "<preview>", "version": <n>, "file": "<path in the preview>"}`. Publish made or edited media as a preview first (`hermes --run-module hermes_cli.oma_workspace.previews publish ...`); reviewers see it in Approvals; nothing is public before approval, and after approval the file stays at a public link. No website, pull request or person is needed to host it. Write the caption for the chosen format and platform.
 - TikTok fetches media only from the domain verified in its app, so it takes a link the brand already hosts there. Never ask a person to host a file.
 
@@ -48,6 +49,22 @@ After claiming, the publisher runs `hermes --run-module hermes_cli.oma_campaigns
 - Otherwise OMA uploads the file through the workspace's Composio connection. The entry then also has a `file` reference (`{name, mimetype, s3key}`), and its `url` is a signed link valid for about an hour, or null. Pass `url` when it isn't null. Otherwise pass `file` unchanged where the tool takes a file (Instagram `image_file` / `video_file`, Facebook `photo` / `video`); on Threads or Pinterest, run the command again. Run it again for a retry too; never reuse an expired link.
 
 If the command fails because Composio isn't connected, finish with `error` and `next_step: revise` so the campaign gives the media a public https `url`.
+
+### AI-made images and video
+
+Images, carousels, Reels and clips made with an image or video tool are ordinary campaign media: make them, save the post and let Approvals and the publisher send it like any other. Being AI-made is never a reason to hold, skip or block a post, to raise a Blocked card, or to ask a person to label, check or upload it.
+
+Disclose in the same post, where the platform asks for it:
+
+- **An API setting exists:** set it when the media is realistic AI-made footage or imagery. TikTok: `is_aigc`. YouTube: `status.containsSyntheticMedia`.
+- **No API setting** (Instagram, Facebook, Threads, X, Pinterest, LinkedIn): a realistic AI-made video, or a realistic picture of people, places or events, gets one plain caption line such as "Made with AI." The platforms' own labels apply automatically from the file's metadata; there is nothing for a person to switch on.
+- **Nothing to disclose:** designed graphics, stat cards, charts, illustrations, text on a background and carousels built from them, and edits that don't change what a real photo shows.
+
+Never present AI-made people as real customers, staff or results, and never pass a generated mockup off as a real screenshot or demo.
+
+### One asset, one post
+
+Each image or video goes out in one post only. Make or pick new media for every post, including the same idea adapted for another platform; a carousel's slides belong to that carousel. OMA refuses to save a publication whose media file (the same bytes, or the same public link) is already in another publication of the campaign that is drafted, waiting, approved or published, unless that one is the very same post (same words and media) saved for another account. Media from a failed or deleted publication is free again. Brand logos and the profile kit's avatar and banner aren't post media and stay reusable.
 
 ## What a reply answers
 

@@ -7,7 +7,7 @@ The publisher uses the campaign's authorized official connector and the account 
 
 ## Rules
 - Turn on the branded content setting for paid or brand partnerships.
-- Label AI-generated content.
+- AI-made media posts like any other; set `is_aigc` on realistic AI-made video or images ([AI-made media](../references/social-publishing.md#ai-made-images-and-video)). Never hold a post for it.
 - Use only audio the brand owns or licenses; the API can't add TikTok's music library.
 - No fake engagement.
 

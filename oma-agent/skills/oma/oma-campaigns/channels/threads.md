@@ -8,7 +8,7 @@ The publisher uses the campaign's authorized official connector and the account 
 ## Rules
 - Disclose paid partnerships.
 - No fake engagement.
-- Label realistic AI-made content where Meta requires it.
+- AI-made media posts like any other; a realistic AI-made video or picture of people or events gets one caption line, "Made with AI" ([AI-made media](../references/social-publishing.md#ai-made-images-and-video)). Never hold a post for it.
 
 ## Formats and media
 - Text up to 500 characters, an image, a video, or a carousel. A chain is one publication with a line containing only `---` between posts; the publisher posts the opener and replies to each previous post (`reply_to_id`), and OMA checks each post against the 500-character limit.

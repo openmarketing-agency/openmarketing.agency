@@ -9,7 +9,7 @@ The publisher uses the campaign's authorized official connector and the account 
 - Disclose paid partnerships with Meta's branded content tool.
 - Giveaways state the rules and say Facebook isn't involved.
 - No fake engagement and no tagging people who aren't in the post.
-- Label realistic content made or meaningfully changed with AI where Meta requires it.
+- AI-made media posts like any other; a realistic AI-made video or picture of people or events gets one caption line, "Made with AI" ([AI-made media](../references/social-publishing.md#ai-made-images-and-video)). Never hold a post for it.
 
 ## Formats and media
 - Text, a link, photos, a video or a Reel. Media is optional, but posts with an image or video reach more people.

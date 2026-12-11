@@ -15,7 +15,7 @@ The publisher, through the official Instagram API on a professional (business or
 - Paid partnerships use Instagram's paid partnership label, plus a clear disclosure in the caption.
 - Giveaways state the rules, eligibility and how winners are chosen, and say Instagram isn't involved.
 - No fake engagement: no bought followers, likes or comments, and no engagement pods.
-- Label realistic content made or meaningfully changed with AI where Meta requires it.
+- AI-made images and Reels post like any other media; a realistic AI-made video or picture of people or events gets one caption line, "Made with AI" ([AI-made media](../references/social-publishing.md#ai-made-images-and-video)). Never hold a post for it.
 
 ## Limits
 - Suggested starting cadence: up to 2 feed posts a day; adjust for the campaign.

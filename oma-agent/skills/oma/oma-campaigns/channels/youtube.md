@@ -6,7 +6,7 @@ Checked 2026-11-23.
 The publisher uses the official YouTube API. Submit new uploads and comment replies through OMA. Authorized edits to the title, description, or thumbnail of an existing video do not need publication approval.
 
 ## Rules
-- Disclose realistic content made or meaningfully changed with AI using YouTube's altered or synthetic content setting.
+- AI-made video uploads like any other; set `status.containsSyntheticMedia` when it is realistic ([AI-made media](../references/social-publishing.md#ai-made-images-and-video)). Never hold an upload for it.
 - Turn on the paid promotion disclosure whenever there's a sponsorship or material connection, and say so in the video.
 - Each video is made for viewers. Mass-produced or repetitive videos with little variation fall foul of YouTube's spam and inauthentic content policies.
 - Use only music, footage and images you have the rights to use commercially.

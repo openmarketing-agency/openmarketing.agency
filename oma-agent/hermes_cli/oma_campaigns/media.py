@@ -57,10 +57,83 @@ def _read(home: Path, campaign_id: str, item: dict) -> tuple[bytes, str]:
     return content, media_type
 
 
-def check_draft_media(home: Path, campaign_id: str, draft: dict) -> None:
-    """Refuse a draft whose preview media is missing or of the wrong kind, before anyone reviews it."""
+def check_draft_media(home: Path, campaign_id: str, draft: dict, *, publication_id: str | None = None) -> None:
+    """Refuse a draft whose preview media is missing or of the wrong kind, or whose image or video another post of
+    the campaign already uses, before anyone reviews it."""
+    files = {}
     for item in preview_media(draft):
-        _read(home, campaign_id, item)
+        files[id(item)] = _read(home, campaign_id, item)[0]
+    if draft.get("kind") in _OWN_MEDIA_KINDS:
+        _check_media_is_new(home, campaign_id, draft, publication_id, files)
+
+
+# Kinds whose media is a post's own picture or video; listings, launches and pull requests carry the brand's files.
+_OWN_MEDIA_KINDS = ("post", "reply")
+# A failed publication never went out and a deleted one is gone, so their media is free again.
+_HOLDING_STATUSES = ("draft", "pending_approval", "approved", "publishing", "published")
+
+
+def _media_key(item: dict, content: bytes | None) -> str | None:
+    """The same bytes, or the same public link, are the same asset whatever the file is called."""
+    if content is not None:
+        return "sha256:" + sha256(content).hexdigest()
+    url = item.get("url")
+    return "url:" + url.strip() if isinstance(url, str) and url.strip() else None
+
+
+def _check_media_is_new(home: Path, campaign_id: str, draft: dict, publication_id: str | None,
+                        files: dict[int, bytes]) -> None:
+    from .storage import connect_campaign_data
+
+    media = [item for item in (draft.get("content") or {}).get("media") or [] if isinstance(item, dict)]
+    mine: dict[str, str] = {}
+    for item in media:
+        key = _media_key(item, files.get(id(item)))
+        if key is None:
+            continue
+        if key in mine:
+            raise PublicationError(422, f"Media {item.get('asset_id')} is the same file as {mine[key]} in this post. "
+                                        "Use each image or video once.")
+        mine[key] = str(item.get("asset_id"))
+    if not mine:
+        return
+    directory, _config = _campaign(home, campaign_id)
+    slots = ",".join("?" for _ in _HOLDING_STATUSES)
+    with connect_campaign_data(directory) as conn:
+        rows = conn.execute(
+            "SELECT p.id, p.status, r.draft FROM publications p JOIN publication_revisions r "
+            f"ON r.publication_id = p.id AND r.revision = p.revision WHERE p.status IN ({slots}) AND p.id != ?",
+            (*_HOLDING_STATUSES, publication_id or ""),
+        ).fetchall() if conn else []
+    read: dict[tuple, bytes | None] = {}
+    for other_id, status, other_draft in rows:
+        other = json.loads(other_draft)
+        # The same post sent to another account is one post with several destinations, not media reused.
+        if other.get("kind") not in _OWN_MEDIA_KINDS or other.get("content") == draft.get("content"):
+            continue
+        for item in (other.get("content") or {}).get("media") or []:
+            if not isinstance(item, dict):
+                continue
+            ref = item.get("preview")
+            content = None
+            if isinstance(ref, dict):
+                where = (ref.get("name"), ref.get("version"), ref.get("file"))
+                if not (isinstance(where[0], str) and isinstance(where[1], int) and isinstance(where[2], str)):
+                    continue
+                if where not in read:
+                    try:
+                        read[where] = read_preview_file(home / "oma", campaign_id, where[0], where[1], where[2])[0]
+                    except PreviewError:
+                        read[where] = None  # The asset was deleted since: nothing left to compare.
+                content = read[where]
+                if content is None:
+                    continue
+            key = _media_key(item, content)
+            if key in mine:
+                raise PublicationError(422, (
+                    f"Media {mine[key]} is already used by publication {other_id} ({other.get('platform')}, "
+                    f"{status.replace('_', ' ')}). Every post needs its own image or video: make a new one or pick "
+                    "another, even for the same idea on another platform."))
 
 
 def _cells(path: str, content: bytes) -> list[str]:
