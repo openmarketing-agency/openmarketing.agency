@@ -35,26 +35,26 @@ roster:
     toolsets: [file, web, skills, memory, session_search, kanban, integrations]
     reads: [instagram, x, reddit, analytics]
     untrusted_input: true
-    skills: [social-strategy, content-pillars, content-calendar, analytics-and-reporting]
+    skills: [social-strategy, content-pillars, content-calendar, analytics-and-reporting, social-media-analytics, viral-reverse-engineering, experimentation-and-ab-testing, instagram-growth]
   - role: scout
     does: Maps the communities and searches where buyers ask, records each venue's rules, and shortlists fresh threads the brand can genuinely answer.
     per_run: Up to 15 new threads or posts with link, venue, rules that apply, age, the question asked and why the brand can answer it.
     toolsets: [file, web, browser, skills, memory, kanban, integrations]
     reads: [reddit, x]
     untrusted_input: true
-    skills: [reddit-marketing, audience-research, social-seo]
+    skills: [reddit-marketing, audience-research, social-seo, trend-jacking, content-research-and-sourcing]
   - role: social-writer
     does: Writes native posts, threads and captions for each platform, the profile kit, and short replies to comments, mentions and shortlisted threads, all saved as OMA publications.
     per_run: The assigned posts saved as publications in each platform's format, or one reply publication for every new comment, mention or shortlisted thread that deserves one.
     toolsets: [file, web, skills, memory, kanban]
     untrusted_input: true
-    skills: [x-growth, thread-writer, text-post-and-microblog, threads-post, caption-writer, hook-writer, reply-and-comment-writer, reddit-marketing, profile-optimization, humanizer]
+    skills: [x-growth, thread-writer, text-post-and-microblog, threads-post, caption-writer, hook-writer, reply-and-comment-writer, reddit-marketing, profile-optimization, voice-builder, instagram-seo, hashtag-strategy, content-research-and-sourcing, humanizer]
   - role: designer
     does: Makes the images, carousels and Reels the posts need, in the brand's design, with the connected image and video tools and ffmpeg, and publishes them as campaign previews for the posts to use.
     per_run: Each assigned image, carousel or Reel (a finished 9:16 MP4 with its cover) published as a campaign preview, with alt text and the preview name, version and file for the writer.
     toolsets: [file, terminal, web, skills, memory, kanban, integrations]
     untrusted_input: false
-    skills: [carousel-writer, quote-cards-and-text-graphics, infographic-and-data-viz, design-and-templates, reels-script, ai-video, platform-specs-and-validation]
+    skills: [carousel-writer, quote-cards-and-text-graphics, infographic-and-data-viz, design-and-templates, image-prompt, ai-image-editing, thumbnail-design, reels-script, cinetic, ai-video, platform-specs-and-validation]
   - role: publisher
     does: Delivers approved publications through the connected accounts, uploads preview media at delivery, records live URLs, and waits out or reports platform refusals by their kind.
     per_run: Every assigned publication delivered with its URL recorded, or finished with its refusal kind and next step.
