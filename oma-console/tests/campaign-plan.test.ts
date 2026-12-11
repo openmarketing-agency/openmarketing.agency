@@ -57,8 +57,9 @@ test("shows the plan's description, the whole plan laid out and its tools, with 
   assert.match(html, /<h2 id="pln-title">The plan<\/h2><p>Earn mentions and listings\.<\/p>/);
   // Before any arranged design, the plan reads in a plain layout from its own timings, goals first.
   assert.match(html, /<h2 id="pln-full">The plan in full<\/h2>/);
-  assert.match(html, /<section class="pp-goals">.*?<h3>Goal<\/h3><p>Publishers mention the brand\.<\/p>/);
-  assert.match(html, /<h3>Weeks 2-6<\/h3>.*?<h4>Link gap<\/h4><span class="pp-when">Weeks 2-6<\/span><\/div><p>List the sites<\/p>/);
+  assert.match(html, /<section class="pp-goals" data-tint="sky">.*?Goal<\/h3><p class="pp-aim">Publishers mention the brand\.<\/p>/);
+  // The plain layout names a phase by its timing, so its step doesn't repeat it.
+  assert.match(html, /<h3>Weeks 2-6<\/h3>.*?<h4>Link gap<\/h4><\/div><p class="pp-lead">List the sites<\/p>/);
   assert.match(html, /title="Researcher".*?<\/span>Researcher<\/span>/);
   assert.doesNotMatch(html, /pln-callout|pln-step"/);
   assert.match(html, /Gmail<\/li>/);

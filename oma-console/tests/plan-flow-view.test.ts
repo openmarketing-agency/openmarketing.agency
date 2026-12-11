@@ -85,5 +85,5 @@ test("shows the flow on the Plan tab, and falls back when it doesn't read", () =
   assert.doesNotMatch(broken, /class="pf"/);
   // The whole plan still shows below.
   assert.match(broken, /The plan in full/);
-  assert.equal(broken.match(/class="pp-step"/g)?.length, 14);
+  assert.equal(broken.match(/class="pp-card"/g)?.length, 14);
 });

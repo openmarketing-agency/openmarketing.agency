@@ -95,24 +95,28 @@ test("draws each goal and plan item in its own words, with its agents, timing, o
   const content = { goals: examplePlan.goals, items: examplePlan.plans.map((plan) => planStep(plan, agents, "press__orchestrator")) };
   const html = renderToStaticMarkup(createElement(PlanContent, { value: content },
     createElement(Renderer, { response: exampleProgram, library: planLibrary, isStreaming: false })));
-  assert.match(html, /<section class="pp-goals">.*?<h3>What it&#x27;s for<\/h3><p>Earn three trade-press mentions/);
-  assert.match(html, /<section class="pp-notes" data-tone="warning"><h3>Scope and limits<\/h3><ul><li><b>Scope: <\/b>Trade press only/);
-  // The phase says when; its steps don't repeat it.
-  assert.match(html, /<h3>Prepare<\/h3><span class="pp-when">Weeks 0–2<\/span>.*?<div class="pp-step-head"><h4>Media list<\/h4><\/div><p>List twenty reporters/);
-  assert.match(html, /<div data-label="output"><dt>Output<\/dt><dd>The list with each reporter&#x27;s recent story\.<\/dd><\/div>/);
-  assert.match(html, /<div data-label="fallback"><dt>Fallback<\/dt><dd>Draft them for the founder to send\.<\/dd><\/div>/);
+  assert.match(html, /<section class="pp-goals" data-tint="sky">.*?<h3 class="pp-eyebrow">.*?What it&#x27;s for<\/h3><p class="pp-aim">Earn three trade-press mentions/);
+  assert.match(html, /<section class="pp-notes" data-tone="warning">.*?<h3>Scope and limits<\/h3><\/div><ul><li><b>Scope: <\/b>Trade press only/);
+  // Phases are numbered in reading order and take the Harbor colours in turn; the phase says when and its steps don't repeat it.
+  assert.match(html, /<section class="pp-phase" data-tint="sky"><header class="pp-phase-head"><span class="pp-num" aria-hidden="true">1<\/span><div class="pp-phase-title"><h3>Prepare<\/h3><span class="pp-phase-meta">.*?Weeks 0–2.*?2 steps<\/span>/);
+  assert.match(html, /<div class="pp-card-head"><span class="pp-idx" aria-label="Plan item 2">2<\/span><h4>Media list<\/h4><\/div><p class="pp-lead">List twenty reporters/);
+  assert.match(html, /<li data-label="output">.*?<b>Output<\/b> The list with each reporter&#x27;s recent story\.<\/span><\/li>/);
+  assert.match(html, /<li data-label="fallback">.*?<b>Fallback<\/b> Draft them for the founder to send\.<\/span><\/li>/);
   assert.match(html, /title="Publisher".*?<\/span>Publisher<\/span>/);
-  assert.match(html, /<div class="pp-row"><div><section class="pp-phase"><div class="pp-phase-head"><h3>Every week<\/h3>/);
+  assert.match(html, /<div class="pp-row"><div><section class="pp-phase" data-tint="peach"><header class="pp-phase-head"><span class="pp-num" aria-hidden="true">3<\/span><div class="pp-phase-title"><h3>Every week<\/h3>/);
+  // The phase header shows everyone who works in it.
+  assert.match(html, /<span class="ds-crew"[^>]*role="img" aria-label="Researcher, Writer"/);
   // Every plan item is on the page once.
-  assert.equal(html.match(/class="pp-step"/g)?.length, 4);
+  assert.equal(html.match(/class="pp-card"/g)?.length, 4);
 
   // A one-step phase named after its step, or a note headed with its own title, says it once.
   const echoed = 'root = PlanPage([goals, a, b, c, d])\ngoals = PlanGoals("Goal", [1])\na = PlanNotes("Scope", [1], "warning")\nb = PlanPhase("Prepare", "", [2, 3])\nc = PlanPhase("Pitches", "Weeks 2-6", [4])\nd = PlanNotes("Also", [5, 6])';
   const once = renderToStaticMarkup(createElement(PlanContent, { value: content },
     createElement(Renderer, { response: echoed, library: planLibrary, isStreaming: false })));
-  assert.match(once, /<h3>Scope<\/h3><ul><li>Trade press only/);
-  assert.match(once, /<h3>Pitches<\/h3><span class="pp-when">Weeks 2-6<\/span><\/div><ol class="pp-steps"><li class="pp-step"><span class="pp-dot" aria-hidden="true"><\/span><div class="pp-step-body"><p>Send each approved pitch/);
-  assert.match(once, /<h3>Also<\/h3><ul><li><b>Follow-ups: <\/b>/);
+  assert.match(once, /<h3>Scope<\/h3><\/div><ul><li>Trade press only/);
+  // A step without a name of its own starts with its number.
+  assert.match(once, /<h3>Pitches<\/h3>.*?<ol class="pp-cards" data-count="1"><li class="pp-card"><p class="pp-lead"><span class="pp-idx" aria-label="Plan item 4">4<\/span>Send each approved pitch/);
+  assert.match(once, /<h3>Also<\/h3><\/div><ul><li><b>Follow-ups: <\/b>/);
 });
 
 test("shows the saved arrangement, else the plain layout while the agent arranges it", () => {
