@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { layoutPlanFlow, LONGEST_RUN, parsePlanFlow, planFlowTimeline, WIDE_WIDTH, type PlanFlow } from "../lib/plan-flow";
+import { layoutPlanFlow, LONGEST_RUN, parsePlanFlow, planFlowTimeline, readSavedPlanFlow, WIDE_WIDTH, type PlanFlow } from "../lib/plan-flow";
 
 const example = readFileSync(new URL("../lib/plan-flow/example.yaml", import.meta.url), "utf8");
 
@@ -111,4 +111,33 @@ test("takes as many phases and cards as the plan needs, and runs a long plan fas
   assert.ok(timeline.nodes.every(({ arrive, leave }, i) => leave > arrive && (i === 0 || arrive >= timeline.nodes[i - 1].leave)));
   // A short plan keeps its normal pace.
   assert.equal(planFlowTimeline(layoutPlanFlow(base)).nodes[0].leave - 300, 500);
+});
+
+test("still draws a flow saved in the format before the overview, as an overview", () => {
+  const old = {
+    scope: "Technical SEO for www.example.com.",
+    notes: ["No search property yet."],
+    phases: [{ name: "Baseline", when: "Weeks 0-2", steps: [
+      { title: "Speed baseline", text: "Dated mobile lab LCP.", agent: "technical-seo-analyst", glyph: "speed", handoff: "Baseline",
+        milestone: "First deliverable", from: [1] },
+      { title: "Search Console", text: "Confirm the property.", agent: "orchestrator", tool: "google-search-console", repeat: "Weekly",
+        chips: ["Robots"] },
+    ] }],
+    goal: { text: "Independent practices reach fast, indexed pages whose markup matches the facts.", measures: ["Indexed pages"] },
+  };
+  // Authoring stays strict; only a saved flow is read this way.
+  assert.equal(parsePlanFlow(old).ok, false);
+  assert.deepEqual(readSavedPlanFlow({ id: "technical-seo", plans: ["…"], flow: old }), { ok: true, flow: {
+    phases: [{ name: "Baseline", when: "Weeks 0-2", steps: [
+      { title: "Speed baseline", agent: "technical-seo-analyst", glyph: "speed", from: [1] },
+      { title: "Search Console", agent: "orchestrator", tool: "google-search-console" },
+    ] }],
+    goal: "Independent practices reach fast, indexed pages whose markup matches the facts.",
+  } });
+  // An old goal longer than a sentence now fits is cut at a word.
+  const long = readSavedPlanFlow({ ...old, goal: { text: "Reach ".repeat(30) + "the end." } });
+  assert.ok(long.ok && long.flow.goal.length <= 120 && long.flow.goal.endsWith("Reach…"));
+  // A current flow reads as is, and a broken one still doesn't.
+  assert.deepEqual(readSavedPlanFlow(example), parsePlanFlow(example));
+  assert.equal(readSavedPlanFlow({ ...old, phases: "not a list" }).ok, false);
 });

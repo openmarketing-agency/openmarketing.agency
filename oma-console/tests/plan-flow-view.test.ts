@@ -68,6 +68,13 @@ test("shows the flow on the Plan tab in place of the written steps and goals, an
   // The tools list stays.
   assert.match(html, /GitHub<\/li>/);
 
+  // A flow saved in the format before the overview still animates.
+  const old = { ...flow, scope: "Older format.", goal: { text: flow.goal, measures: ["Pages"] },
+    phases: flow.phases.map((phase) => ({ ...phase, steps: phase.steps.map((step) => ({ ...step, text: "A description.", handoff: "Brief" })) })) };
+  const older = renderToStaticMarkup(createElement(CampaignPlan, { campaign: { ...campaign, flow: old }, agentIds, original: null }));
+  assert.equal(older.match(/class="pf-card"/g)?.length, 9);
+  assert.doesNotMatch(older, /A description\.|Older format/);
+
   const broken = renderToStaticMarkup(createElement(CampaignPlan, {
     campaign: { ...campaign, flow: { phases: "not a list" } }, agentIds, original: null,
   }));

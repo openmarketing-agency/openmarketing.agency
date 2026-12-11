@@ -35,3 +35,41 @@ export function parsePlanFlow(input: unknown): PlanFlowResult {
     errors: result.error.issues.map((issue) => (issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message)),
   };
 }
+
+const retiredFlowKeys = ["scope", "notes"];
+const retiredStepKeys = ["text", "handoff", "repeat", "milestone", "chips"];
+const goalLength = 120;
+
+/** A flow saved before the overview format, with step text, hand-offs, badges, a scope, notes and a goal with measures. */
+function overview(flow: Record<string, unknown>) {
+  const { goal, phases, ...rest } = flow;
+  let sentence = isRecord(goal) ? goal.text : goal;
+  if (typeof sentence === "string" && sentence.length > goalLength) {
+    sentence = sentence.slice(0, goalLength - 1).replace(/\s+\S*$/, "") + "…";
+  }
+  return {
+    ...Object.fromEntries(Object.entries(rest).filter(([key]) => !retiredFlowKeys.includes(key))),
+    goal: sentence,
+    phases: Array.isArray(phases) ? phases.map((phase) => !isRecord(phase) || !Array.isArray(phase.steps) ? phase : {
+      ...phase,
+      steps: phase.steps.map((step) => isRecord(step)
+        ? Object.fromEntries(Object.entries(step).filter(([key]) => !retiredStepKeys.includes(key))) : step),
+    }) : phases,
+  };
+}
+
+/**
+ * Reads a flow already saved on a campaign. One in the format before the overview still draws: its cards keep their
+ * title, agent and tool or icon, and the goal its sentence. The team lead is asked for a new flow meanwhile.
+ * Authoring goes through `parsePlanFlow`, which accepts only the current format.
+ */
+export function readSavedPlanFlow(input: unknown): PlanFlowResult {
+  const current = parsePlanFlow(input);
+  if (current.ok) return current;
+  const parsed = read(input);
+  if ("error" in parsed || !isRecord(parsed.value)) return current;
+  const flow = "phases" in parsed.value ? parsed.value : parsed.value.flow;
+  if (!isRecord(flow)) return current;
+  const upgraded = parsePlanFlow(overview(flow));
+  return upgraded.ok ? upgraded : current;
+}

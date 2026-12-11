@@ -12,7 +12,7 @@ import { PlanFlowView } from "@/components/plan-flow";
 import { ToolLogo } from "@/components/tool-logo";
 import { MarkdownInline } from "@/components/workspace-document";
 import { flowAgents } from "@/lib/campaign-plan";
-import { parsePlanFlow } from "@/lib/plan-flow";
+import { readSavedPlanFlow } from "@/lib/plan-flow";
 import type { SavedCampaign } from "@/lib/server/agent-workspace";
 import type { DocumentLayoutState } from "@/lib/server/document-layout";
 
@@ -27,8 +27,8 @@ export function CampaignPlan({ campaign, agentIds, original, planLayout }: {
 }) {
   const [showOriginal, setShowOriginal] = useState(false);
   const tools = campaign.requiredIntegrations ?? [];
-  // The team lead's short flow, when it saved one that reads; otherwise the plan's steps as written.
-  const read = campaign.flow === undefined ? null : parsePlanFlow(campaign.flow);
+  // The team lead's flow, when it saved one that reads, including one in the format before the overview.
+  const read = campaign.flow === undefined ? null : readSavedPlanFlow(campaign.flow);
   const flow = read?.ok ? read.flow : null;
   return (
     <div className="pln" data-original={showOriginal || undefined}>
