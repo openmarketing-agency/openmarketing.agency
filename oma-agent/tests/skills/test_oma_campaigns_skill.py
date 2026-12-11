@@ -573,7 +573,7 @@ def test_campaign_souls_separate_authoring_publishing_and_analytics(bundle, caps
     assert path.read_text(encoding="utf-8") == soul.replace("I am the publisher.", "Updated publisher persona.", 1)
 
 
-def test_campaign_blocker_guidance_scopes_board_review_to_orchestrator_and_syncs(bundle):
+def test_campaign_blocker_guidance_scopes_block_triage_to_orchestrator_and_syncs(bundle):
     from hermes_cli.oma_campaigns.sync import sync_campaign
 
     home, _, main = bundle
@@ -586,10 +586,10 @@ def test_campaign_blocker_guidance_scopes_board_review_to_orchestrator_and_syncs
         guidance[path] = after
         assert "Complete the assigned task with what you have" in after
         assert "Mark only the affected task as Blocked" in after
-        assert ("`kanban_list` with `status: blocked`" in after) == (role == "orchestrator")
-        assert ("review every blocked card" in after) == (role == "orchestrator")
-        assert ("Try to resolve the blocker yourself first" in after) == (role == "orchestrator")
+        assert ("Check why ... is blocked" in after) == (role == "orchestrator")
+        assert ("Each blocked card is checked once" in after) == (role == "orchestrator")
         assert ("`kanban_unblock`" in after) == (role == "orchestrator")
+        assert "review every blocked card" not in after
         path.write_text(before, encoding="utf-8")
 
     sync_campaign(home, "demo")

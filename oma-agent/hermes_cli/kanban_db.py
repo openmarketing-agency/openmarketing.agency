@@ -3196,6 +3196,10 @@ def block_task(
         _append_event(conn, task_id, event_kind, payload, run_id=run_id)
         if comment_author and reason:
             add_comment(conn, task_id, comment_author, reason, user_summary=user_summary)
+        if new_status == "blocked" and expected_run_id is not None:
+            # Only a worker blocking its own run; a person's block is theirs to lift.
+            from hermes_cli.oma_campaigns.block_triage import queue_block_triage
+            queue_block_triage(conn, task_id)
         blocked_task = get_task(conn, task_id)
     _fire_task_hook("kanban_task_blocked", blocked_task, task_id, run_id, reason=reason)
     return True

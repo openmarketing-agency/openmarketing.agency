@@ -449,19 +449,11 @@ def campaign_soul(soul: str, agent_id: str, orchestrator: str, agents: tuple[str
     )
     blocker_review = (
         "## Reviewing blocked work\n\n"
-        "At each campaign board review, use `kanban_list` with `status: blocked` to review every blocked card on "
-        "this board, including unassigned cards. If the list is truncated, use `next_limit`; if still truncated at "
-        f"the tool limit, use `hermes kanban --board {board} list --status blocked --json` to get the full list. "
-        "Read each card's latest blocker reason, handoffs, and dependencies. Try to resolve the blocker yourself first "
-        "with your existing authority: recheck the prerequisite, supply missing context, or fix an internal dependency. "
-        "If the fix requires another role, coordinate it with a teammate who already has the right access. "
-        "When a missing destination is confirmed, update the existing publication draft rather than creating a duplicate. "
-        "If a delivery attempt has an uncertain outcome, have the publisher reconcile it before any retry. "
-        "Record the verified fix and any remaining dependencies, then use `kanban_unblock` on the same card so it can "
-        "resume through normal dispatch. Do not unblock just to retry unchanged conditions. Keep a card blocked only if "
-        "the essential prerequisite is still unresolved. Record what you tried and ask the person who can resolve it "
-        "for the specific action the team cannot take. "
-        "If board tools are unavailable in a task-scoped run, leave findings on your assigned card for the next board review.\n\n"
+        "When a teammate blocks a card, OMA queues one \"Check why ... is blocked\" card for you. Follow it: "
+        "resolve the blocker with your existing authority and `kanban_unblock` the card, or leave it blocked "
+        "with the one specific step a person must take. Each blocked card is checked once, at the time it is "
+        "blocked. Board reviews and follow-ups don't re-check blocked cards with `kanban_list` or unblock them "
+        "to retry unchanged conditions; a card left blocked waits for the person.\n\n"
         if agent_id == orchestrator else ""
     )
     analyst_guidance = (

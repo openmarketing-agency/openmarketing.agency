@@ -103,6 +103,23 @@ def _check_kanban_orchestrator_mode() -> bool:
     return _visible(to_env_worker=False)
 
 
+def _block_triage_grant(tid: Optional[str] = None) -> bool:
+    """OMA campaigns queue an orchestrator card to triage each blocked card once; that card's dispatched
+    run may unblock the cards it was queued for (*tid* exactly, or any of them when None)."""
+    own = owned_kanban_task()
+    if not own or _is_delegated_child_context():
+        return False
+    from hermes_cli.oma_campaigns.block_triage import runs_block_triage, triage_covers
+    with _board(None) as (_kb, conn):
+        return triage_covers(conn, own, tid) if tid else runs_block_triage(conn, own)
+
+
+@no_cache_check_fn
+def _check_kanban_unblock_mode() -> bool:
+    """kanban_unblock: orchestrators, plus a dispatched run triaging blocked campaign cards."""
+    return _check_kanban_orchestrator_mode() or _block_triage_grant()
+
+
 # --- Shared helpers: validation failures raise _Reject; _kanban_handler renders it ---
 
 # Worker tools that terminate or transition a run's ownership. An unbound worker
@@ -1330,11 +1347,12 @@ def _maybe_auto_subscribe(conn: Any, task_id: str) -> bool:
 def _handle_unblock(args: dict, **kw) -> str:
     """Transition a blocked task to ready, or todo while parents remain open."""
     _reject_delegated_child_mutation("kanban_unblock")
-    _require_orchestrator_tool("kanban_unblock")
     tid = args.get("task_id")
     _check(tid, "task_id is required")
     tid = str(tid)
-    _enforce_worker_task_ownership(tid)
+    if not _block_triage_grant(tid):
+        _require_orchestrator_tool("kanban_unblock")
+        _enforce_worker_task_ownership(tid)
     with _board(args.get("board")) as (kb, conn):
         _check(kb.unblock_task(conn, tid), f"could not unblock {tid} (not blocked or unknown)")
         return _ok(task_id=tid, **_fields(kb.get_task(conn, tid), ("status",)))
@@ -1359,8 +1377,9 @@ def _handle_link(args: dict, **kw) -> str:
 
 # --- Registration (order preserved: it is the order tools appear in the schema) ---
 
-# kanban_list / kanban_unblock route the board and are hidden from task workers.
-_ORCHESTRATOR_TOOLS = frozenset({"kanban_list", "kanban_unblock"})
+# kanban_list / kanban_unblock route the board and are hidden from task workers, except
+# kanban_unblock on a campaign block-triage card.
+_GATES = {"kanban_list": _check_kanban_orchestrator_mode, "kanban_unblock": _check_kanban_unblock_mode}
 _TOOLS = (
     ("kanban_show", KANBAN_SHOW_SCHEMA, _handle_show, "📋"),
     ("kanban_list", KANBAN_LIST_SCHEMA, _handle_list, "📋"),
@@ -1379,7 +1398,7 @@ _TOOLS = (
     ("kanban_link", KANBAN_LINK_SCHEMA, _handle_link, "🔗"))
 
 for _name, _sch, _handler, _emoji in _TOOLS:
-    _gate = _check_kanban_orchestrator_mode if _name in _ORCHESTRATOR_TOOLS else _check_kanban_mode
+    _gate = _GATES.get(_name, _check_kanban_mode)
     registry.register(name=_name, toolset="kanban", schema=_sch, handler=_handler, emoji=_emoji,
                       check_fn=_gate, compat_args=_UNDECLARED_ARGS.get(_name, ()),
                       # _kanban_handler rejects unknown keys before anything else and each handler

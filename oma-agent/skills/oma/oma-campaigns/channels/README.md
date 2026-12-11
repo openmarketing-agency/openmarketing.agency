@@ -75,7 +75,7 @@ A tool the operator hasn't connected, such as Search Console, Bing Webmaster Too
 2. **Mention it once.** One line in the review note and the orchestrator's saves; never a Blocked card, and not again in later reviews.
 3. **Use it once it's connected.** When a later run finds the tool connected, queue the work it unlocks once: backfill the baseline, submit the URLs published meanwhile, and start the measured series from that date.
 
-An older card already blocked only on a missing connection, or only on a person authorizing or confirming work the plan or Approvals already covers, is unblocked by the orchestrator with a `kanban_comment` saying what to do instead.
+A card blocked only on a missing connection, or only on a person authorizing or confirming work the plan or Approvals already covers, is unblocked by the orchestrator when it triages that block, with a `kanban_comment` saying what to do instead.
 
 ### Add a missing search property yourself
 
