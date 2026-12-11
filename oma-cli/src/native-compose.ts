@@ -160,8 +160,10 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
       networks: ['browser'],
       ports: [`127.0.0.1:${ports.camofox}:9377`],
       // A tab waiting on a person (a CAPTCHA in Approvals) sits idle: keep it 30 minutes, the session an hour.
+      // Camofox restarts its whole browser, closing every campaign's tabs, once it passes this memory; its 1500 MB
+      // default is reached by two publishers on CAPTCHA pages, so allow 3 GB.
       environment: { CAMOFOX_API_KEY: '${OMA_CAMOFOX_API_KEY:-}', CAMOFOX_ACCESS_KEY: '${OMA_CAMOFOX_API_KEY:-}',
-        TAB_INACTIVITY_MS: '1800000', SESSION_TIMEOUT_MS: '3600000' },
+        TAB_INACTIVITY_MS: '1800000', SESSION_TIMEOUT_MS: '3600000', BROWSER_RSS_RESTART_THRESHOLD_MB: '3072' },
       healthcheck: { test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:9377/health').then(async r=>{const b=await r.json();if(!r.ok||!b.ok||!b.browserConnected||!b.browserRunning)process.exit(1)}).catch(()=>process.exit(1))"], interval: '10s', timeout: '5s', retries: 15, start_period: '30s' },
     } } : {}),
   }, ...(camofox || ingressBackend ? { networks: {
