@@ -9,6 +9,7 @@ import { after, test } from "node:test";
 import { getDb } from "../lib/db";
 import { isOnboardingDocumentRequest } from "../lib/onboarding";
 import { AgentChatError } from "../lib/server/agent-chat";
+import { chatInstructions } from "../lib/server/chat-instructions";
 import {
   beginOnboarding, completeOnboarding, readOnboarding, refreshOnboarding, resetOnboarding, skipOnboarding, submitOnboardingAnswer,
 } from "../lib/server/onboarding";
@@ -55,7 +56,7 @@ test("starts onboarding on the first refresh and resumes after a lost clarificat
   t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
     if (url.endsWith("/runs")) {
       const body = JSON.parse(String(options.body));
-      assert.deepEqual(body, { session_id: body.session_id, input: "start onboarding" });
+      assert.deepEqual(body, { session_id: body.session_id, input: "start onboarding", instructions: chatInstructions });
       const key = new Headers(options.headers).get("Idempotency-Key");
       assert.ok(key);
       keys.push(key);
@@ -110,7 +111,7 @@ test("keeps saved answers in the transcript on restart and blocks tool approvals
     if (url.endsWith("/runs")) {
       starts++;
       const body = JSON.parse(String(options.body));
-      assert.deepEqual(body, { session_id: body.session_id, input: "start onboarding" });
+      assert.deepEqual(body, { session_id: body.session_id, input: "start onboarding", instructions: chatInstructions });
       return Response.json({ run_id: `run_onboarding_${starts}` }, { status: 202 });
     }
     if (url.endsWith("/clarify")) return new Response(null, { status: 204 });

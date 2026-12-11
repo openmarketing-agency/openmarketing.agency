@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { AgentRunProgress } from "@/lib/agent-activity";
 import { maxChatMessageLength, type AgentPrompt, type AgentRun, type AgentStatus } from "@/lib/agent-chat";
 import { previewAgentMessage, projectActivityEvents } from "./agent-activity-events";
+import { chatInstructions } from "./chat-instructions";
 import { loadAgentWorkspace, workspaceId } from "./agent-workspace";
 import { loadSettings } from "./settings";
 import { readText } from "./http";
@@ -280,7 +281,7 @@ export async function startAgentRun(userId: string, input: unknown, scope?: Prof
   const agentMessage = await messageWithCampaignContext(message, campaignId);
   const config = await gateway(campaignId ? "default" : scope);
   const response = await sendRequest(config, "/runs", {
-    turnId, body: { session_id: sessionId, input: agentMessage }, consoleRun: true,
+    turnId, body: { session_id: sessionId, input: agentMessage, instructions: chatInstructions }, consoleRun: true,
   });
   const result = z.object({ run_id: runId }).safeParse(await readJson(response));
   if (!result.success) throw new AgentChatError(502, "oma-agent didn’t return a valid run identifier.");
