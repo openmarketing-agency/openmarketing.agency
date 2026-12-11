@@ -3792,6 +3792,43 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         """2-per-row layout keeps labels readable on mobile (a 4-button row truncates)."""
         return [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
 
+    async def attach_reply_buttons(self, chat_id: str, result: SendResult, labels: list[str]) -> None:
+        """Show ``labels`` as buttons under the last message of a sent reply (see ``gateway.reply_buttons``)."""
+        raw = result.raw_response if isinstance(result.raw_response, dict) else {}
+        message_id = (raw.get("message_ids") or [result.message_id])[-1]
+        if not message_id or not self._bot:
+            return
+        buttons = [InlineKeyboardButton(label, callback_data=f"rb:{index}") for index, label in enumerate(labels)]
+        await _await_with_thread_deadline(
+            self._bot.edit_message_reply_markup(
+                chat_id=normalize_telegram_chat_id(chat_id), message_id=int(message_id),
+                reply_markup=InlineKeyboardMarkup(self._rows_of_two(buttons))),
+            timeout=_TEXT_SEND_DEADLINE, label="telegram-send", dump_on_blocked_loop=False)
+
+    async def _handle_reply_button_callback(self, query, data: str, cb: dict[str, Any]) -> None:
+        """``rb:<n>``: a reply button under the agent's message. Its label becomes the tapper's next message, and
+        the message keeps its text with the label below in place of its buttons."""
+        message = query.message
+        label = next((button.text for row in getattr(getattr(message, "reply_markup", None), "inline_keyboard", ())
+                      for button in row if button.callback_data == data), None)
+        if message is None or cb["chat_id"] is None or not label:
+            return await answer_callback(query)
+        if not await self._callback_authorized(query, cb, _unauthorized()):
+            return
+        await answer_callback(query)
+        await edit_keeping_prompt(self, query, label)
+        await self.handle_message(self._reply_button_event(message, query.from_user, label))
+
+    def _reply_button_event(self, message, user, label: str) -> MessageEvent:
+        """What the tapper sent: ``label``, as a reply to the tapped message, now."""
+        event = self._build_message_event(message, MessageType.TEXT)
+        source = dataclasses.replace(event.source, user_id=str(user.id), user_name=user.full_name, is_bot=False)
+        return dataclasses.replace(
+            event, text=label, source=source, raw_message=None, user_id=source.user_id, user_name=source.user_name,
+            reply_to_message_id=str(message.message_id), reply_to_text=message.text or message.caption or None,
+            reply_to_is_own_message=True, reply_anchor_override="", reply_expected=True, edit_revision=None,
+            timestamp=datetime.now(UTC))
+
     async def send_oma_alert(self, chat_id: str, alert: Any, metadata: Optional[dict[str, Any]] = None) -> SendResult:
         """OMA alert with inline buttons (``oma:<action>:<code>``, see ``gateway.oma_alert_actions``)."""
         def build():
@@ -4363,7 +4400,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 return
         for prefix, handler in (
             ("gt:", self._handle_gmail_triage_callback), ("ea:", self._handle_exec_approval_callback),
-            ("oma:", self._handle_oma_alert_callback),
+            ("oma:", self._handle_oma_alert_callback), ("rb:", self._handle_reply_button_callback),
             ("sc:", self._handle_slash_confirm_callback), ("cl:", self._handle_clarify_callback),
             ("update_prompt:", self._handle_update_prompt_callback)):
             if data.startswith(prefix):
