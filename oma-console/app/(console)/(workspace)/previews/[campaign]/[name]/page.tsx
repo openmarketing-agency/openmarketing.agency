@@ -11,7 +11,7 @@ import { ArrowLeft, ChevronRight, Download, Pencil } from "lucide-react";
 import { Cushion } from "@/components/design-system";
 import { LocalTime } from "@/components/local-time";
 import { Loading } from "@/components/ui";
-import { publicationStatus } from "@/lib/asset-library";
+import { imageFile, publicationStatus } from "@/lib/asset-library";
 import { assetEditHref, campaignPath, previewPath } from "@/lib/console-links";
 import { requireUser } from "@/lib/dal";
 import { platformLabels } from "@/lib/publication-labels";
@@ -69,6 +69,8 @@ async function Viewer({ params, searchParams }: Props) {
 
   const { shown, latest, type } = asset;
   const file = (path: string) => previewFileUrl(campaign, name, shown.version, path);
+  // One picture shows on its own; a set of them shows on its page, all together.
+  const picture = type === "image" && imageFile.test(asset.entry.path);
   const back = asset.series
     ? { href: "/previews?" + new URLSearchParams({ series: `${campaign}/${asset.series.stem}` }), label: asset.series.title }
     : { href: "/previews", label: "All assets" };
@@ -108,8 +110,8 @@ async function Viewer({ params, searchParams }: Props) {
     <div className="ad-grid">
       <AssetStage type={type} title={shown.title} sandbox={previewSandbox} piece={shownPiece} page={file(asset.entry.path)}
         {...(asset.video && { video: file(asset.video.path) })} {...(asset.thumbnail && { thumbnail: file(asset.thumbnail.path) })}
-        {...(type === "image" && { image: file(asset.entry.path) })}
-        facts={type === "image" ? facts(asset.entry) : pieceFile && shownPiece !== "page" ? facts(pieceFile) : []} />
+        {...(picture && { image: file(asset.entry.path) })}
+        facts={picture ? facts(asset.entry) : pieceFile && shownPiece !== "page" ? facts(pieceFile) : []} />
       <aside className="ad-aside">
         <section className="ad-card">
           <h3>Details</h3>

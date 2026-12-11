@@ -6,10 +6,10 @@ import { test, type TestContext } from "node:test";
 import { createElement, type ComponentType } from "react";
 import { renderToReadableStream } from "react-dom/server";
 
-import { assetStatus, assetType, docKind, seriesNoun, seriesOf, seriesTitle } from "../lib/asset-library";
+import { assetStatus, assetType, docKind, imageSet, seriesNoun, seriesOf, seriesTitle } from "../lib/asset-library";
 import type { AgentWorkspace } from "../lib/server/agent-workspace";
 
-test("an asset's type comes from its entry file, its name, a recorded video, then its campaign's channel", () => {
+test("an asset's type comes from its entry file, its name, a recorded video, its campaign's channel, then its pictures", () => {
   const type = (entry: string, name: string, more: { files?: string[]; channel?: string } = {}) =>
     assetType({ entry, name, title: name.replaceAll("-", " "), ...more });
   assert.equal(type("index.html", "issue-2026-12-07", { channel: "listmonk" }), "email");
@@ -22,6 +22,12 @@ test("an asset's type comes from its entry file, its name, a recorded video, the
   assert.equal(type("index.html", "self-hosted-guide", { channel: "wordpress" }), "page");
   assert.equal(type("index.html", "blogs-archive-fix-spec"), "doc");
   assert.equal(type("index.html", "launch-post", { channel: "linkedin" }), "doc");
+  // A page that only shows pictures, such as a carousel's slides, is an image; one with anything else stays a doc.
+  const slides = ["index.html", "preview.json", "fonts/archivo.woff2", "images/manifest.json", "slide-2.jpg", "slide-1.jpg"];
+  assert.equal(type("index.html", "statcard-carousel", { channel: "instagram", files: slides }), "image");
+  assert.deepEqual(imageSet("index.html", slides), ["slide-1.jpg", "slide-2.jpg"]);
+  assert.equal(type("index.html", "audit", { files: ["index.html", "shot.png", "data.csv"] }), "doc");
+  assert.equal(type("index.html", "issue-9", { channel: "listmonk", files: slides }), "email");
 });
 
 test("a doc's kind comes from its title", () => {
@@ -75,6 +81,7 @@ const previews = [
   { campaign: "youtube-tutorials", name: "first-thumbnail", title: "First thumbnail", versions: [version(1, "thumb.png", "2026-12-05T09:00:00+00:00")] },
   { campaign: "technical-seo", name: "ranked-issues-and-fix-brief", title: "Ranked issues and fix brief",
     versions: [version(1, "index.html", "2026-12-09T09:00:00+00:00")] },
+  { campaign: "social", name: "statcard-carousel", title: "Statcard carousel", versions: [version(2, "index.html", "2026-12-04T09:00:00+00:00")] },
 ].map((item) => ({ ...item, versions: item.versions.map((entry) => ({ ...entry, title: item.title })) }));
 
 const publications: Record<string, object[]> = {
@@ -82,6 +89,10 @@ const publications: Record<string, object[]> = {
     id: "p1", status: "published", platform: "listmonk", created_at: "2026-12-08T05:00:00Z",
     content: { text: "<p>Hi</p>", title: "Roasts that keep", media: [{ asset_id: "a", kind: "image", preview: { name: "issue-2026-12-08", version: 1, file: "desktop.png" } }] },
     result: { provider_id: "7", published_at: "2026-12-08T14:45:00Z" },
+  }],
+  social: [{
+    id: "p3", status: "pending_approval", platform: "instagram", created_at: "2026-12-04T10:00:00Z",
+    content: { text: "Six slides", media: [{ asset_id: "c", kind: "image", preview: { name: "statcard-carousel", version: 2, file: "slide-1-cover.jpg" } }] },
   }],
   "youtube-tutorials": [{
     id: "p2", status: "pending_approval", platform: "youtube", created_at: "2026-12-10T10:00:00Z", scheduled_at: "2026-12-12T15:00:00Z",
@@ -93,6 +104,7 @@ const files: Record<string, string[]> = {
   "youtube-tutorials/tutorial-2-final/3": ["index.html", "cut.mp4", "logo.png", "recorded-thumbnail.png", "thumbnail-final.png"],
   "youtube-tutorials/tutorial-2-final/2": ["index.html", "cut.mp4"],
   "youtube-tutorials/tutorial-3/1": ["index.html"],
+  "social/statcard-carousel/2": ["index.html", "preview.json", "slide-2-study.jpg", "slide-1-cover.jpg"],
 };
 
 const records = {
@@ -135,7 +147,7 @@ function stubAgent(t: TestContext) {
   return asked;
 }
 
-test("the library reads each asset's type, series, status and picture, and reads files only for video campaigns", async (t) => {
+test("the library reads each asset's type, series, status and picture, and never reads a mail or page campaign's files", async (t) => {
   const asked = stubAgent(t);
   const require = createRequire(import.meta.url);
   const { loadAssetLibrary } = require("../lib/server/asset-library") as typeof import("../lib/server/asset-library");
@@ -143,7 +155,7 @@ test("the library reads each asset's type, series, status and picture, and reads
   assert.equal(error, undefined);
   const by = (name: string) => assets.find((item) => item.name === name)!;
 
-  assert.deepEqual(campaigns.map((item) => item.name), ["Fernway Weekly", "Technical Seo", "YouTube tutorials"]);
+  assert.deepEqual(campaigns.map((item) => item.name), ["Fernway Weekly", "Social", "Technical Seo", "YouTube tutorials"]);
   assert.equal(by("issue-2026-12-08").type, "email");
   assert.equal(by("issue-2026-12-08").brand, "Fernway");
   assert.equal(by("issue-2026-12-08").seriesTitle, "Fernway Weekly issues");
@@ -157,9 +169,13 @@ test("the library reads each asset's type, series, status and picture, and reads
   assert.deepEqual([by("tutorial-3").type, by("tutorial-3").recorded, by("tutorial-3").image], ["video", false, undefined]);
   assert.match(by("first-thumbnail").image ?? "", /^\/preview-files\/[^/]+\/thumb\.png$/);
   assert.deepEqual([by("ranked-issues-and-fix-brief").type, by("ranked-issues-and-fix-brief").kind], ["doc", "Brief"]);
+  // A carousel's page of slides is an image, and its card shows the first slide.
+  assert.deepEqual([by("statcard-carousel").type, by("statcard-carousel").status?.text], ["image", "Waiting for you"]);
+  assert.match(by("statcard-carousel").image ?? "", /^\/preview-files\/[^/]+\/slide-1-cover\.jpg$/);
 
   const read = asked.filter((path) => /^\/workspace\/previews\/[^?]+\/\d+$/.test(path)).sort();
-  assert.deepEqual(read, ["/workspace/previews/youtube-tutorials/tutorial-2-final/3", "/workspace/previews/youtube-tutorials/tutorial-3/1"]);
+  assert.deepEqual(read, ["/workspace/previews/social/statcard-carousel/2", "/workspace/previews/technical-seo/ranked-issues-and-fix-brief/1",
+    "/workspace/previews/youtube-tutorials/tutorial-2-final/3", "/workspace/previews/youtube-tutorials/tutorial-3/1"]);
 });
 
 const text = (html: string) => html.replace(/<!-- -->/g, "").replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&");
@@ -193,8 +209,8 @@ test("the grid counts each type, stacks a series into one card and links each as
   const html = await renderLibrary(t);
   assert.match(html, /<h1>Assets<\/h1>/);
   assert.match(html, /href="\/brand\/assets">Brand<\/a>/);
-  assert.match(html, /aria-pressed="true"[^>]*>(?:<svg.*?<\/svg>)All<em>7<\/em>/);
-  for (const [label, count] of [["Emails", 2], ["Videos", 2], ["Images", 1], ["Pages", 0], ["Docs", 1], ["Templates", 1]] as const) {
+  assert.match(html, /aria-pressed="true"[^>]*>(?:<svg.*?<\/svg>)All<em>8<\/em>/);
+  for (const [label, count] of [["Emails", 2], ["Videos", 2], ["Images", 2], ["Pages", 0], ["Docs", 1], ["Templates", 1]] as const) {
     assert.match(html, new RegExp(`</svg>${label}<em>${count}</em>`), label);
   }
   assert.match(html, /<option value=""[^>]*>All campaigns<\/option><option value="newsletter">Fernway Weekly<\/option>/);
@@ -253,4 +269,13 @@ test("an issue's page leads back to its series", async (t) => {
   assert.match(html, /<a class="ad-back" data-preview-page="" href="\/previews\?series=newsletter%2Fissue">.*?Fernway Weekly issues<\/a>/);
   assert.match(html, /<div class="ad-mail">/);
   assert.ok(!html.includes("ad-old") && !html.includes(">Delete v1<"));
+});
+
+test("a set of pictures shows on its own page, not as one broken picture", async (t) => {
+  stubAgent(t);
+  const html = await renderRoute(t, "../app/(console)/(workspace)/previews/[campaign]/[name]/page", "", {
+    params: Promise.resolve({ campaign: "social", name: "statcard-carousel" }), searchParams: Promise.resolve({}),
+  });
+  assert.match(html, /<section class="ad-stage" aria-label="Images">.*?<iframe src="\/preview-files\/[^/"]+\/index\.html"/);
+  assert.ok(!html.includes('class="ad-picture"'));
 });

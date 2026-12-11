@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 import {
-  assetStatus, assetType, channelType, docKind, imageFile, seriesOf, seriesTitle, videoFile, type LibraryAsset,
+  assetStatus, assetType, channelType, docKind, imageFile, imageSet, seriesOf, seriesTitle, videoFile, type LibraryAsset,
 } from "@/lib/asset-library";
 import { loadAgentWorkspace, workspaceRequest, WorkspaceRequestError, type AgentWorkspace } from "./agent-workspace";
 import { listPreviews, previewFileUrl, readAssetVersion, type Preview } from "./previews";
@@ -101,13 +101,16 @@ export async function loadAssetLibrary(): Promise<AssetLibrary> {
     const [latest] = preview.versions;
     const { campaign, name, title } = preview;
     const { uses: used, channel } = uses.get(campaign) ?? { uses: [] };
-    // Only a video campaign's pages need their files read: a recorded video among them makes the asset a video.
-    const paths = channelType(channel) === "video" && !imageFile.test(latest.entry) && !videoFile.test(latest.entry)
+    // A page's files are read only where they can change its type: a recorded video makes a video campaign's page a
+    // video, and pictures alone make a page of slides or a gallery an image.
+    const kind = channelType(channel);
+    const paths = (kind === undefined || kind === "video") && !imageFile.test(latest.entry) && !videoFile.test(latest.entry)
       ? (await versionFiles(campaign, name, latest.version)).map((file) => file.path) : [];
     const type = assetType({ entry: latest.entry, name, title, files: paths, channel });
     const context = campaignContext(records, campaign);
     const stem = series(preview);
-    const picture = type === "image" ? latest.entry : type === "video" ? thumbnailOf(paths) : undefined;
+    const picture = type === "image" ? (imageFile.test(latest.entry) ? latest.entry : imageSet(latest.entry, paths)[0])
+      : type === "video" ? thumbnailOf(paths) : undefined;
     const status = assetStatus(type, used.find((use) => use.asset === name));
     return {
       campaign, campaignName: context.name, brand: context.brand, name, title, type, version: latest.version,

@@ -12,6 +12,9 @@ const headers = {
   "Content-Security-Policy": `sandbox ${previewSandbox}`,
   "Referrer-Policy": "no-referrer",
   "Cross-Origin-Resource-Policy": "same-site",
+  // The sandboxed page's origin is opaque ("null"), so its fonts, which browsers always fetch with CORS, need this.
+  // The signed path is the only credential, and no cookie rides on these requests, so this exposes nothing new.
+  "Access-Control-Allow-Origin": "*",
 };
 
 const text = (status: number, body: string) =>

@@ -15,6 +15,17 @@ export const tabLabels: Record<AssetType, string> = {
 
 export const imageFile = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i;
 export const videoFile = /\.(?:mp4|webm|mov|m4v)$/i;
+/** Files a page that only shows pictures carries besides them: its fonts, styles and records such as preview.json. */
+const supportFile = /\.(?:woff2?|ttf|otf|css|json)$/i;
+
+/**
+ * The pictures of a set of images shown on a page of their own, such as a carousel's slides or a board's gallery, in
+ * file order; none when the page carries anything besides pictures, fonts and styles.
+ */
+export function imageSet(entry: string, files: string[] = []) {
+  const rest = files.filter((path) => path !== entry && !supportFile.test(path));
+  return rest.length > 0 && rest.every((path) => imageFile.test(path)) ? [...rest].sort() : [];
+}
 
 const channels: [RegExp, AssetType][] = [
   [/^(?:listmonk|email|mailchimp|sendgrid|brevo|beehiiv|convertkit|kit|resend|mailerlite|klaviyo|substack|buttondown|loops|postmark)$/, "email"],
@@ -27,7 +38,8 @@ export function channelType(platform: string | undefined): AssetType | undefined
   return platform ? channels.find(([pattern]) => pattern.test(platform))?.[1] : undefined;
 }
 
-/** What an asset is: its entry file first, then its name, a recorded video among its files, then its campaign's channel. */
+/** What an asset is: its entry file first, then its name, a recorded video among its files, its campaign's channel, then
+ * a page that only shows pictures. */
 export function assetType({ entry, name, title, files, channel }: {
   entry: string; name: string; title: string; files?: string[]; channel?: string;
 }): AssetType {
@@ -35,7 +47,7 @@ export function assetType({ entry, name, title, files, channel }: {
   if (videoFile.test(entry)) return "video";
   if (/\btemplates?\b/i.test(`${name.replaceAll("-", " ")} ${title}`)) return "template";
   if (files?.some((path) => videoFile.test(path))) return "video";
-  return channelType(channel) ?? "doc";
+  return channelType(channel) ?? (imageSet(entry, files).length ? "image" : "doc");
 }
 
 const kinds: [RegExp, string][] = [

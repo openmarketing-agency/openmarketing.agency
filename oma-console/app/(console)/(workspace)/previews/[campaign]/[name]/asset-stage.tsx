@@ -77,7 +77,7 @@ export function AssetStage({ type, title, sandbox, piece, page, video, thumbnail
       </div>
     </section>;
   }
-  return <section className="ad-stage" aria-label={type === "video" ? "Script" : "Doc"}>
+  return <section className="ad-stage" aria-label={type === "video" ? "Script" : type === "image" ? "Images" : "Doc"}>
     <Bar open={page} facts={facts} />
     <div className="ad-paper">{frame}</div>
   </section>;
