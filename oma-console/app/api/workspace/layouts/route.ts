@@ -1,4 +1,4 @@
-/** Streams an agent-designed OpenUI page for a saved brand, playbook, or research document as the model writes it. */
+/** Streams an agent-designed OpenUI page for a saved brand, playbook, research document or campaign plan as the model writes it. */
 
 import { z } from "zod";
 
@@ -6,10 +6,11 @@ import { getSessionUser } from "@/lib/dal";
 import { documentRetryHints, type DocumentTarget } from "@/lib/document-target";
 import { loadAgentWorkspace, loadBrandDocument, workspaceId, WorkspaceRequestError } from "@/lib/server/agent-workspace";
 import { documentHash, DocumentLayoutValidationError, generateDocumentLayout, readDocumentLayout } from "@/lib/server/document-layout";
+import { planLayoutMessage } from "@/lib/plan-layout";
 
 const headers = { "Cache-Control": "private, no-store" };
 const target = z.object({
-  kind: z.enum(["brand", "playbook", "research"]),
+  kind: z.enum(["brand", "playbook", "research", "plan"]),
   id: workspaceId,
   documentId: z.string().regex(/^[a-f0-9]{16}$/).optional(),
   contentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -27,6 +28,10 @@ async function loadMarkdown({ kind, id, documentId }: DocumentTarget) {
   }
   const { records, error } = await loadAgentWorkspace();
   if (!records) throw new WorkspaceRequestError(503, error || "The agent workspace is unavailable. Try again.");
+  if (kind === "plan") {
+    const campaign = records.campaigns.find((item) => item.id === id);
+    return campaign?.plans.length ? planLayoutMessage(campaign) : undefined;
+  }
   return kind === "brand"
     ? records.brands.find((brand) => brand.id === id)?.knowledge
     : records.playbooks.find((playbook) => playbook.id === id)?.strategy;
@@ -53,8 +58,8 @@ export async function GET(request: Request) {
   const user = await getSessionUser();
   if (!user) return Response.json({ error: "Sign in to view page designs." }, { status: 401, headers });
   try {
-    const { markdown } = await resolveDocument(Object.fromEntries(new URL(request.url).searchParams));
-    return Response.json(readDocumentLayout(user.id, markdown), { headers });
+    const { markdown, kind } = await resolveDocument(Object.fromEntries(new URL(request.url).searchParams));
+    return Response.json(readDocumentLayout(user.id, markdown, kind), { headers });
   } catch (error) {
     return errorResponse(error);
   }

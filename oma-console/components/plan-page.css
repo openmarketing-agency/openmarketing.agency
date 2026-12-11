@@ -1,0 +1,79 @@
+/* The campaign's full plan (components/plan-design.tsx, lib/plan-library.tsx): goals, phases of steps on a rail, notes. */
+
+.pp { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pp-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+.pp-status { display: inline-flex; align-items: center; gap: 7px; color: var(--ds-muted); font-size: 13.5px; font-weight: 700; }
+.pp-status svg { animation: pp-spin 1s linear infinite; }
+@keyframes pp-spin { to { transform: rotate(360deg); } }
+
+.pp-page { display: flex; flex-direction: column; gap: 22px; min-width: 0; color: var(--ds-ink); }
+.pp-page h3 { margin: 0; font-family: var(--ds-display); font-size: 18px; font-weight: 800; line-height: 1.25; letter-spacing: -0.01em; }
+.pp-page a { color: var(--ds-link); }
+
+.pp-goals {
+  display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; border-radius: 20px;
+  background: linear-gradient(180deg, #e5f8fb 0%, #cff0f6 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -2px 0 rgba(10, 37, 48, 0.04), 0 0 0 1px rgba(10, 37, 48, 0.03);
+}
+.pp-goals > img { flex: none; width: auto; height: 46px; }
+.pp-goals > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pp-goals :is(p, ul) { margin: 0; color: var(--ds-body); font-size: 15px; line-height: 1.55; }
+.pp-goals ul { display: flex; flex-direction: column; gap: 6px; padding-left: 18px; }
+
+.pp-phase { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pp-phase-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 10px; }
+.pp-when {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; white-space: nowrap;
+  background: linear-gradient(180deg, #e8f8fb 0%, #d3f2f6 100%); color: #1d5a66; font-size: 12.5px; font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -2px 0 rgba(10, 37, 48, 0.04), 0 0 0 1px rgba(10, 37, 48, 0.03);
+}
+
+/* Steps sit on a rail of lemon dots, the Plan tab's step marker. */
+.pp-steps { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.pp-step { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 14px; padding-bottom: 18px; }
+.pp-step:last-child { padding-bottom: 0; }
+.pp-step:not(:last-child)::after {
+  content: ""; position: absolute; top: 24px; bottom: 2px; left: 9px; width: 4px; border-radius: 4px;
+  background: #ece7df; box-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.16);
+}
+.pp-dot {
+  width: 22px; height: 22px; margin-top: 1px; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff0bf 0%, #ffe18e 52%, #f4cc5e 100%);
+  box-shadow: inset 0 -3px 6px rgba(0, 0, 0, 0.1), inset 0 2px 3px rgba(255, 255, 255, 0.55), 0 0 0 2px #fff;
+}
+.pp-step-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pp-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pp-step-head h4 { margin: 0; font-size: 16px; font-weight: 800; line-height: 1.35; }
+.pp-step-body > p { max-width: 720px; margin: 0; color: var(--ds-body); font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+
+/* The output, fallback and other labelled parts of a step, each on its own row. */
+.pp-parts { display: flex; flex-direction: column; gap: 6px; max-width: 720px; margin: 0; }
+.pp-parts > div {
+  display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; padding: 9px 12px; border-radius: 12px;
+  background: var(--ds-well); box-shadow: var(--harbor-well-shadow);
+}
+.pp-parts dt { color: var(--ds-muted); font-size: 12px; font-weight: 800; letter-spacing: 0.04em; line-height: 22px; text-transform: uppercase; }
+.pp-parts dd { margin: 0; color: var(--ds-body); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.pp-parts > div[data-label="fallback"] { background: #fff8e2; box-shadow: inset 0 0 0 1px rgba(190, 150, 30, 0.16); }
+.pp-parts > div[data-label="fallback"] dt { color: #8a6a10; }
+
+.pp-who { display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-who > span {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 3px; border-radius: 999px;
+  background: #fff; color: var(--ds-body); font-size: 13px; font-weight: 700;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.04), 0 2px 5px -3px rgba(10, 37, 48, 0.3), 0 0 0 1px rgba(10, 37, 48, 0.06);
+}
+
+.pp-notes { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-radius: 18px; background: var(--ds-well); box-shadow: var(--harbor-well-shadow); }
+.pp-notes ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 18px; color: var(--ds-body); font-size: 14.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.pp-notes[data-tone="info"] { background: linear-gradient(180deg, #eef6ff 0%, #e2efff 100%); box-shadow: inset 0 0 0 1px rgba(70, 120, 200, 0.14); }
+.pp-notes[data-tone="warning"] { background: linear-gradient(180deg, #fff8e2 0%, #fff1c8 100%); box-shadow: inset 0 0 0 1px rgba(190, 150, 30, 0.18); }
+.pp-notes[data-tone="success"] { background: linear-gradient(180deg, #effaf3 0%, #dff4e7 100%); box-shadow: inset 0 0 0 1px rgba(40, 140, 90, 0.16); }
+
+.pp-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; align-items: start; }
+.pp-row > div { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+@media (max-width: 760px) {
+  .pp-row { grid-template-columns: minmax(0, 1fr); }
+  .pp-parts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+@media (prefers-reduced-motion: reduce) { .pp-status svg { animation: none; } }

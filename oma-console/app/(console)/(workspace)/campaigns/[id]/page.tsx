@@ -21,6 +21,8 @@ import { listingAsk, publicationIssues, waitingForYou } from "@/lib/campaign-ove
 import { needsConnectStep, unconnectedTools } from "@/lib/campaign-tools-view";
 import { campaignPath } from "@/lib/console-links";
 import { listCampaignPublications, type CampaignPublication } from "@/lib/server/agent-publications";
+import { readDocumentLayout } from "@/lib/server/document-layout";
+import { planLayoutMessage } from "@/lib/plan-layout";
 import { readCampaignBlockers } from "@/lib/server/campaign-blockers";
 import { toolsLaterCampaigns, toolsLaterCookie } from "@/lib/tools-later";
 import {
@@ -30,6 +32,7 @@ import "@/components/campaign-pages.css";
 import "@/components/publication-editor.css";
 import "@/components/native-preview.css";
 import "@/components/plan-flow.css";
+import "@/components/plan-page.css";
 import "@/components/workspace-document.css";
 import "./campaign.css";
 
@@ -47,7 +50,7 @@ async function Detail({ params, searchParams }: Props) {
   const { id } = await params;
   if (!workspaceId.safeParse(id).success) notFound();
   const { ask } = await searchParams;
-  await requireUser();
+  const user = await requireUser();
   // Refreshing saves Composio for a toolkit that already works, such as one that needs no sign-in, so it runs before
   // the campaign is read and the page gets the revision that includes that choice.
   const tools = await refreshCampaignToolConnections(id).catch(() => undefined);
@@ -86,7 +89,8 @@ async function Detail({ params, searchParams }: Props) {
       key={saved.id}
       campaign={saved}
       kanban={kanban}
-      overview={<CampaignPlan campaign={saved} agentIds={agents} original={<CampaignOverview workspace={records} campaign={saved} />} />}
+      overview={<CampaignPlan campaign={saved} agentIds={agents} original={<CampaignOverview workspace={records} campaign={saved} />}
+        planLayout={saved.plans.length ? readPlanLayout(user.id, saved) : undefined} />}
       agents={<CampaignAgentsPanel waiting={waiting}
         agents={agents.flatMap((agent) => records.agents.find(({ id, campaignId }) => id === agent && campaignId === saved.id) ?? [])}
         missing={agents.filter((agent) => !records.agents.some(({ id, campaignId }) => id === agent && campaignId === saved.id))}
@@ -124,5 +128,16 @@ async function readPublications(id: string): Promise<{ items: CampaignPublicatio
   } catch (error) {
     const old = error instanceof WorkspaceRequestError && error.status === 404 && error.message === "Unknown workspace request.";
     return { items: [], error: old ? "Reviewing drafts here needs a newer oma-agent." : "Couldn’t load the drafts waiting for you. Refresh to try again." };
+  }
+}
+
+/** The saved arrangement of the campaign's whole plan. Without the layout store the plan still shows, unarranged. */
+function readPlanLayout(userId: string, campaign: Parameters<typeof planLayoutMessage>[0]) {
+  try {
+    const { contentHash, generating, layout } = readDocumentLayout(userId, planLayoutMessage(campaign), "plan");
+    // The page needs the program only, never the prompts that made it.
+    return { contentHash, generating, layout: layout && { source: layout.source, generatedAt: layout.generatedAt } };
+  } catch {
+    return undefined;
   }
 }

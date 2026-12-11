@@ -68,7 +68,8 @@ export function DesignedDocument(props: DocumentProps) {
 
 type RequestMode = "reuse" | "regenerate" | "retry" | "watch";
 
-function useDocumentDesign({ target: { kind, id, documentId }, contentHash, layout: initial, generating }: DocumentProps) {
+/** Opens a saved design, or asks the agent for one, and keeps its progress; shared by documents and the campaign plan. */
+export function useDocumentDesign({ target: { kind, id, documentId }, contentHash, layout: initial, generating }: Pick<DocumentProps, "target" | "contentHash" | "layout" | "generating">) {
   const [layout, setLayout] = useState(initial);
   const [request, setRequest] = useState<RequestMode | null>(
     generating ? "watch" : !initial ? "reuse" : null

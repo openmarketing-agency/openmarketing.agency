@@ -60,6 +60,8 @@ Use **Redesign** to have the agent reconsider section order, pairings, and colum
 
 After changing the document component library, run `node --import tsx scripts/generate-document-spec.mjs` from `oma-console/` to regenerate the component schema used by the agent.
 
+A campaign's Plan tab shows **The plan in full** below its flow animation, designed the same way but with its own small OpenUI library (`lib/plan-library.tsx`). The agent never writes plan text: it refers to each goal and plan item by number (`PlanPhase("Baseline", "Weeks 0–2", [1, 2, 3])`) and only chooses the phases, their names, the notes and which sections sit side by side. The page draws each item in the team lead's own words, with its agents, timing, output and fallback. The console checks that every goal and plan item appears exactly once. Until a design is saved, and whenever one fails, the plan shows in a plain layout grouped by the plan's own timings. Select **Rearrange** for a different arrangement. After changing the plan library, run `node --import tsx scripts/generate-plan-spec.mjs`.
+
 ## Messaging channels
 
 Open **Settings → Channels** on the full OMA stack. Expand WhatsApp, Telegram, Discord, or Slack and select **Setup guide**. OMA stores linked-device credentials and bot tokens in the gateway’s default profile. Leave a saved credential field blank when you want to keep its current value.

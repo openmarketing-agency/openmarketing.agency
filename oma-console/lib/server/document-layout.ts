@@ -12,18 +12,14 @@ import { workspaceStream, WorkspaceRequestError } from "./agent-workspace";
 import { documentBriefs, documentExamples, designSystemRules } from "./document-layout-guide";
 import { documentVisualIssue } from "./document-visual-grounding";
 import spec from "./document-library.spec.json";
+import { DocumentLayoutValidationError } from "./layout-error";
 import { describeParseError, groundColorSwatches, removeRepeatedSplitSections, repairProgram, restoreCardVariants, sourceColors, structureProblem } from "./openui-repair";
+import { planLayoutBands, planLayoutPrompt, planRedesignInstruction, validatePlanLayout } from "./plan-layout";
 
-export type DocumentKind = "brand" | "playbook" | "research";
+export { DocumentLayoutValidationError };
+export type DocumentKind = "brand" | "playbook" | "research" | "plan";
 export type DocumentLayout = { source: string; generatedAt: number; generation?: { systemPrompt: string; userMessage?: string } };
 export type DocumentLayoutState = { contentHash: string; layout?: DocumentLayout; generating: boolean };
-
-/** Carries a bounded retry category so the browser never has to send model text back as instructions. */
-export class DocumentLayoutValidationError extends WorkspaceRequestError {
-  constructor(readonly retryHint: DocumentRetryHint, message: string) {
-    super(502, message);
-  }
-}
 
 const library = spec as LibrarySpec;
 const parser = createParser(library.schema!, library.root);
@@ -197,11 +193,16 @@ function readRow(userId: string, hash: string) {
     } | undefined;
 }
 
-function savedLayout(row: ReturnType<typeof readRow>, markdown: string): DocumentLayout | undefined {
+/** Checks a draft for its kind of page: a campaign plan has its own components; every other kind is a document. */
+function validateLayout(kind: DocumentKind | undefined, value: string, markdown: string, mode: "generate" | "read" = "generate") {
+  return kind === "plan" ? validatePlanLayout(value, markdown) : validateDocumentLayout(value, markdown, mode);
+}
+
+function savedLayout(row: ReturnType<typeof readRow>, markdown: string, kind?: DocumentKind): DocumentLayout | undefined {
   if (!row?.source || !row.generated_at) return;
   // An earlier console cached section-index plans. Only component programs can open in the generated view.
   try {
-    const source = validateDocumentLayout(row.source, markdown, "read");
+    const source = validateLayout(kind, row.source, markdown, "read");
     const legacyInstruction = "Make this Markdown visually better, easy to read, and fun to read. Keep all of its content.";
     return {
       source, generatedAt: row.generated_at,
@@ -215,10 +216,10 @@ function savedLayout(row: ReturnType<typeof readRow>, markdown: string): Documen
   }
 }
 
-export function readDocumentLayout(userId: string, markdown: string): DocumentLayoutState {
+export function readDocumentLayout(userId: string, markdown: string, kind?: DocumentKind): DocumentLayoutState {
   const contentHash = documentHash(markdown);
   const row = readRow(userId, contentHash);
-  return { contentHash, layout: savedLayout(row, markdown), generating: Boolean(row?.lease_until && row.lease_until > Date.now()) };
+  return { contentHash, layout: savedLayout(row, markdown, kind), generating: Boolean(row?.lease_until && row.lease_until > Date.now()) };
 }
 
 const streamEvent = z.discriminatedUnion("type", [
@@ -319,7 +320,7 @@ export async function generateDocumentLayout(userId: string, markdown: string, o
   const attempt = randomUUID();
   const prior = writeTransaction(db, () => {
     const row = readRow(userId, hash);
-    const layout = savedLayout(row, markdown);
+    const layout = savedLayout(row, markdown, kind);
     if (reuseExisting && !retry && layout) return { cached: layout };
     if (row?.lease_until && row.lease_until > Date.now()) throw new WorkspaceRequestError(409, "This page is already being designed.");
     db.prepare(`
@@ -332,13 +333,14 @@ export async function generateDocumentLayout(userId: string, markdown: string, o
   try {
     let correction = "";
     let previous: string | undefined;
-    const previousBands = compositionBands(prior.previousSource, markdown);
-    const redesign = redesignInstruction(previousBands);
+    const plan = kind === "plan";
+    const previousBands = plan ? planLayoutBands(prior.previousSource) : compositionBands(prior.previousSource, markdown);
+    const redesign = plan ? planRedesignInstruction(previousBands) : redesignInstruction(previousBands);
     // A provider may cache byte-identical requests. Make each manual retry distinct while preserving the raw user message.
-    const brief = kind ? "\n\n" + documentBriefs[kind] : "";
+    const brief = kind && kind !== "plan" ? "\n\n" + documentBriefs[kind] : "";
     const retryInstruction = retry ? `\n\nThe reader requested a fresh draft (request ${attempt.slice(-12)}). ${retryGuidance[retry]}` : "";
     for (;;) {
-      const systemPrompt = documentLayoutPrompt + brief + redesign + retryInstruction + correction;
+      const systemPrompt = (plan ? planLayoutPrompt : documentLayoutPrompt) + brief + redesign + retryInstruction + correction;
       let text: string;
       try {
         try {
@@ -356,11 +358,11 @@ export async function generateDocumentLayout(userId: string, markdown: string, o
       }
       let source: string;
       try {
-        source = validateDocumentLayout(text, markdown);
+        source = validateLayout(kind, text, markdown);
         // A one-piece document may have only one sensible arrangement. For larger designs, use the retry
         // to correct a spatially identical copy. Truncated outlines can't establish that two pages match.
         if ((previousBands.length > 1 || previousBands[0]?.startsWith("SplitRow(")) && !previousBands.join("").includes("…")) {
-          const nextBands = compositionBands(source, markdown);
+          const nextBands = plan ? planLayoutBands(source) : compositionBands(source, markdown);
           if (previousBands.length === nextBands.length && previousBands.every((band, index) => band === nextBands[index])) {
             throw new DocumentLayoutValidationError("composition", "Redesign repeated the saved page arrangement. Reconsider its full-width sections, column pairings, or reading order using the Markdown.");
           }

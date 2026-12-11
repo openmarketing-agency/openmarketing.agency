@@ -72,6 +72,7 @@ test("shows the flow on the Plan tab in place of the written steps and goals, an
     campaign: { ...campaign, flow: { phases: "not a list" } }, agentIds, original: null,
   }));
   assert.doesNotMatch(broken, /class="pf"/);
-  assert.match(broken, /pln-callout/);
-  assert.match(broken, /14 steps, in the order the team works/);
+  // The whole plan still shows below.
+  assert.match(broken, /The plan in full/);
+  assert.equal(broken.match(/class="pp-step"/g)?.length, 14);
 });

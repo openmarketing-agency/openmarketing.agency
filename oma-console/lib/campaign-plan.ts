@@ -19,6 +19,8 @@ export type PlanStep = {
 
 const step = /^\s*([^():]{2,120}?)\s*\(([^()]{1,160})\)\s*:\s*([^]*)$/;
 const timing = /\b(week|month|day|daily|weekly|monthly|quarter|year|hour|ongoing|before|after|first|every|then|once|launch|start)/i;
+// The time itself inside what's left, so a role the plan names differently from the roster isn't read as part of it.
+const timePhrase = /\b(?:(?:weeks?|months?|days?|quarters?)\s+\d+(?:\s*(?:-|–|to)\s*\d+)?(?:\s+(?:and|or)\s+after|\s+onwards?)?|daily|weekly|monthly|quarterly|yearly|ongoing)\b/i;
 
 function sentence(text: string) {
   const trimmed = text.trim();
@@ -54,7 +56,8 @@ export function planStep(text: string, agentIds: string[], orchestrator?: string
       }
     }
     // What's left once the agents are taken out, such as "weeks 2-6" or "monthly", says when.
-    const when = rest.replace(/[,`]/g, " ").replace(/\s+/g, " ").trim().replace(/^(then|and)\b\s*/i, "");
+    const left = rest.replace(/[,`]/g, " ").replace(/\s+/g, " ").trim().replace(/^(then|and)\b\s*/i, "");
+    const when = timePhrase.exec(left)?.[0] ?? left;
     if (when && timing.test(when) && !times.includes(sentence(when))) times.push(sentence(when));
   }
   return { title: title.trim(), body: sentence(body), times, who };
@@ -79,4 +82,26 @@ export function flowAgents(agentIds: string[], orchestrator?: string) {
 /** "Seven steps", or "18 steps" past twelve. */
 export function stepCount(count: number) {
   return `${numbers[count] ?? count} step${count === 1 ? "" : "s"}`;
+}
+
+/** A sentence that opens with a short label, such as "Output: the decision…" or "Fallback: a patch…". */
+const labelled = /(?:^|(?<=[.;!?])\s+)([A-Z][a-z]+(?: [a-z]+){0,2}):\s+/g;
+
+/**
+ * A step's text in its parts: what happens, then each labelled part the team lead wrote, such as the output and
+ * the fallback, so they can be shown apart instead of in one long paragraph.
+ */
+export function stepParts(body: string): { label?: string; text: string }[] {
+  const parts: { label?: string; text: string }[] = [];
+  let label: string | undefined;
+  let from = 0;
+  for (const match of body.matchAll(labelled)) {
+    const text = body.slice(from, match.index).trim();
+    if (text) parts.push({ ...(label && { label }), text });
+    label = match[1];
+    from = match.index + match[0].length;
+  }
+  const rest = body.slice(from).trim();
+  if (rest) parts.push({ ...(label && { label }), text: sentence(rest) });
+  return parts.map((part) => ({ ...part, text: sentence(part.text) }));
 }

@@ -1,28 +1,31 @@
-/** The Plan tab: the campaign's plan as the team lead wrote it, laid out as a goal, numbered steps and tools. */
+/** The Plan tab: the campaign's plan as the team lead wrote it: its flow, the whole plan laid out, and its tools. */
 
 "use client";
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Clock3, FileText } from "lucide-react";
+import { FileText } from "lucide-react";
 
-import { CrewAvatar, objects } from "@/components/design-system";
+import { objects } from "@/components/design-system";
+import { PlanDesign } from "@/components/plan-design";
 import { PlanFlowView } from "@/components/plan-flow";
 import { ToolLogo } from "@/components/tool-logo";
 import { MarkdownInline } from "@/components/workspace-document";
-import { flowAgents, planStep, stepCount } from "@/lib/campaign-plan";
+import { flowAgents } from "@/lib/campaign-plan";
 import { parsePlanFlow } from "@/lib/plan-flow";
 import type { SavedCampaign } from "@/lib/server/agent-workspace";
+import type { DocumentLayoutState } from "@/lib/server/document-layout";
 
-export function CampaignPlan({ campaign, agentIds, original }: {
+export function CampaignPlan({ campaign, agentIds, original, planLayout }: {
   campaign: Pick<SavedCampaign, "id" | "description" | "goals" | "plans" | "orchestrator" | "requiredIntegrations" | "flow">;
   /** The campaign's agents, which the steps name by role. */
   agentIds: string[];
   /** The goals and steps exactly as written, shown beside the plan. */
   original: ReactNode;
+  /** The saved OpenUI layout of the whole plan, read on the server. */
+  planLayout?: DocumentLayoutState;
 }) {
   const [showOriginal, setShowOriginal] = useState(false);
-  const steps = campaign.plans.map((text) => planStep(text, agentIds, campaign.orchestrator));
   const tools = campaign.requiredIntegrations ?? [];
   // The team lead's short flow, when it saved one that reads; otherwise the plan's steps as written.
   const read = campaign.flow === undefined ? null : parsePlanFlow(campaign.flow);
@@ -43,7 +46,8 @@ export function CampaignPlan({ campaign, agentIds, original }: {
           <h2 id="pln-title">The plan</h2>
           {campaign.description && <p>{campaign.description}</p>}
         </section>
-        {campaign.goals.length > 0 && !flow && (
+        {/* The plan in full shows the goals with the steps; without steps, they stand alone. */}
+        {campaign.goals.length > 0 && !campaign.plans.length && (
           <div className="pln-callout" data-tone="sky">
             {/* eslint-disable-next-line @next/next/no-img-element -- a small picture from the design system */}
             <img src={objects.lighthouse.src ?? undefined} alt="" aria-hidden="true" />
@@ -54,36 +58,18 @@ export function CampaignPlan({ campaign, agentIds, original }: {
             </div>
           </div>
         )}
-        {flow ? (
+        {flow && (
           <section className="pln-card" aria-labelledby="pln-steps">
             <div className="pln-head"><h2 id="pln-steps">How it runs</h2><span>Open a step to see who does it and that part of the plan.</span></div>
             <PlanFlowView flow={flow} plans={campaign.plans} agents={flowAgents(agentIds, campaign.orchestrator)}
               tools={Object.fromEntries(tools.map((tool) => [tool.id, { name: tool.name, slug: tool.slug }]))} />
           </section>
-        ) : steps.length > 0 && (
-          <section className="pln-card" aria-labelledby="pln-steps">
-            <div className="pln-head"><h2 id="pln-steps">How it runs</h2><span>{stepCount(steps.length)}, in the order the team works</span></div>
-            <ol className="pln-steps">
-              {steps.map((item, index) => (
-                <li key={index} className="pln-step">
-                  <span className="pln-num" aria-hidden="true">{index + 1}</span>
-                  <div>
-                    {item.title && <h3><MarkdownInline text={item.title} /></h3>}
-                    <p data-untitled={item.title ? undefined : ""}><MarkdownInline text={item.body} /></p>
-                    {(item.times.length > 0 || item.who.length > 0) && (
-                      <div className="pln-tags">
-                        {item.times.map((time) => (
-                          <span key={time} className="pln-tag" data-kind="time"><Clock3 size={13} strokeWidth={2.4} aria-hidden="true" />{time}</span>
-                        ))}
-                        {item.who.map(({ id, label, face }) => (
-                          <span key={id} className="pln-tag" data-kind="who"><CrewAvatar role={face} size={22} title={label} />{label}</span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ol>
+        )}
+        {campaign.plans.length > 0 && (
+          <section className="pln-card" aria-labelledby="pln-full">
+            <div className="pln-head"><h2 id="pln-full">The plan in full</h2><span>Every step as the team lead wrote it, with who does it and when.</span></div>
+            <PlanDesign campaignId={campaign.id} goals={campaign.goals} plans={campaign.plans} agentIds={agentIds}
+              orchestrator={campaign.orchestrator} state={planLayout} />
           </section>
         )}
         {tools.length > 0 && (
@@ -102,7 +88,7 @@ export function CampaignPlan({ campaign, agentIds, original }: {
             </ul>
           </section>
         )}
-        {!campaign.description && !campaign.goals.length && !steps.length && (
+        {!campaign.description && !campaign.goals.length && !campaign.plans.length && (
           <p className="pln-empty">No plan saved yet. Use Edit plan to add goals and steps.</p>
         )}
       </div>
