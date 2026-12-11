@@ -18,6 +18,8 @@ PUBLICATION_APPROVAL_GUIDANCE = (
 )
 PUBLICATION_DELIVERY_GUIDANCE = (
     "After claiming the revision, verify only the exact saved destination: platform, account, and reply target if present. "
+    "A reply's `target_type` says what it answers: comment on the post (`post`), reply under that comment (`comment`), "
+    "answer the chat message (`message`) or the review (`review`). "
     "Use the exact saved account connected to this campaign; its name or "
     "handle may differ from the brand's, so do not compare it with the brand or look for a better match. "
     "If the campaign's authorized connector matches that destination and permits the action, publish the saved content "

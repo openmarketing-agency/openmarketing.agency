@@ -12,6 +12,13 @@ const publicHttp = { ...local, mode: "public-http", consoleUrl: "http://192.0.2.
 const managedPending = { ...local, mode: "managed-tunnel", managed: true, transition: { state: "pending" } } as const;
 const byoTunnel = { ...direct, mode: "tunnel", origin: "http://oma-tunnel-origin:8093", connectorState: "ready" } as const;
 const connected = { ...local, connectorState: "connected" } as const;
+
+function modeOptions(html: string) {
+  const inputs = [...html.matchAll(/<input\b[^>]*name="mode"[^>]*>/g)].map(([input]) => input);
+  const value = (input: string) => input.match(/value="([^"]+)"/)?.[1];
+  return { enabled: inputs.filter((input) => !input.includes('disabled=""')).map(value),
+    disabled: inputs.filter((input) => input.includes('disabled=""')).map(value) };
+}
 const provisioningUrl = "https://hosting.example.test";
 
 test("host-disabled Hosting shows the address but no configuration or confirmation controls", async (t) => {
@@ -135,7 +142,8 @@ test("public HTTP is shown as the current mode without offering browser activati
   assert.match(html, /<input\b(?=[^>]*value="public-http")(?=[^>]*disabled="")(?=[^>]*checked="")[^>]*>/);
   for (const mode of ["local", "direct", "external"]) assert.match(html, new RegExp(`name="mode" value="${mode}"`));
   assert.match(html, /<button[^>]*disabled=""[^>]*>Continue/);
-  assert.doesNotMatch(html, /<input(?![^>]*type="radio")|value="(?:managed-)?tunnel"/);
+  assert.doesNotMatch(html, /<input(?![^>]*type="radio")/);
+  assert.deepEqual(modeOptions(html), { enabled: ["local", "direct", "external", "tunnel"], disabled: ["public-http", "managed-tunnel"] });
 });
 
 test("hosting status describes shared public ingress only in public modes", () => {
@@ -176,21 +184,28 @@ test("the user-owned tunnel wizard does not redirect operators to a separate DNS
   }
 });
 
-test("existing public modes require a switch to Private only before tunnel setup", () => {
+test("existing public modes offer a tunnel directly and keep managed hosting behind Private only", () => {
   for (const mode of ["direct", "external"] as const) {
     const html = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...direct, mode } }));
-    assert.match(html, /value="local"\/><b>Private only<\/b>/);
-    assert.doesNotMatch(html, /value="(?:managed-)?tunnel"/);
-    assert.match(html, /Switch to Private only.*before setting up a tunnel/);
+    assert.deepEqual(modeOptions(html), { enabled: ["local", "direct", "external", "tunnel"], disabled: ["managed-tunnel"] });
+    assert.match(html, /Managed tunnel enrolls only a Private only installation/);
+    assert.doesNotMatch(html, /before setting up a tunnel/);
   }
 });
 
-test("a pending switch to Private only does not unlock tunnel setup", () => {
+test("a pending hosting change does not unlock tunnel setup", () => {
   const html = renderToStaticMarkup(createElement(HostingEditor, {
     initial: { ...local, applied: false, transition: { state: "pending" } },
   }));
-  assert.doesNotMatch(html, /value="(?:managed-)?tunnel"/);
-  assert.match(html, /Wait for private hosting to be applied before setting up a tunnel/);
+  assert.deepEqual(modeOptions(html), { enabled: ["local", "direct", "external"], disabled: ["tunnel", "managed-tunnel"] });
+  assert.match(html, /Wait for the current hosting to be applied before setting up a tunnel/);
+});
+
+test("a connected connector beside Direct HTTPS resumes tunnel setup without hiding the current mode", () => {
+  const html = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...direct, connectorState: "connected" } }));
+  assert.match(html, /Set the Console URL/);
+  assert.match(html, /Connector.*Connected/);
+  assert.doesNotMatch(html, /Cloudflare connector connected|The Console is still private/);
 });
 
 test("a legacy self-managed tunnel is read-only until disabled on the host", () => {
@@ -212,9 +227,10 @@ test("a switchable Cloudflare tunnel offers only non-tunnel modes and defaults t
   const html = renderToStaticMarkup(createElement(HostingEditor, { initial: current }));
   const picker = html.match(/<div id="hosting-mode" role="radiogroup"[^>]*>(.*?)<\/div>/)?.[1];
   assert.ok(picker);
-  assert.deepEqual([...picker.matchAll(/name="mode"[^>]*value="([^"]+)"/g)].map((option) => option[1]), ["local", "direct", "external"]);
+  assert.deepEqual(modeOptions(html), { enabled: ["local", "direct", "external"], disabled: ["tunnel", "managed-tunnel"] });
+  assert.match(picker, /Tunnel — your Cloudflare \(current\)/);
   assert.match(picker, /checked="" value="local"\/><b>Private only<\/b>/);
-  assert.match(html, /Switch to Private only.*before setting up a tunnel/);
+  assert.match(html, /Managed tunnel enrolls only a Private only installation/);
   assert.match(html, /Publish the Console hostname.*From another network.*Confirm public access/);
   assert.doesNotMatch(html, /oma tunnel disable|name="connectorToken"/);
 });

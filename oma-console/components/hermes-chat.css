@@ -516,7 +516,9 @@
   font-size: 13px;
   font-weight: 700;
 }
-.runtime-chat[data-panel] .chat-about strong { overflow: hidden; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+/* "About:" keeps to one line; the draft's name gives way, cut short, in a narrow panel. */
+.runtime-chat[data-panel] .chat-about { white-space: nowrap; }
+.runtime-chat[data-panel] .chat-about strong { min-width: 0; overflow: hidden; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .runtime-chat[data-panel] .chat-about button {
   display: inline-flex;
   flex: none;
@@ -585,3 +587,12 @@
   .runtime-chat[data-panel]:not([data-compact]) .chat-ask-crew { display: none; }
   .runtime-chat[data-panel]:not([data-compact]) .chat-compose-box textarea { min-height: 46px; }
 }
+
+/* Requests to start from, above the box, as the draft editor offers them. */
+.chat-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-suggestions button { height: 30px; padding: 0 11px; border: 0; border-radius: 999px; background: #fff; color: var(--ds-body); font: inherit;
+  font-size: 12.5px; font-weight: 800; cursor: pointer; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.1), 0 3px 8px -6px rgba(10, 37, 48, 0.4); }
+.chat-suggestions button:hover:not(:disabled) { color: var(--ds-ink); box-shadow: 0 0 0 1.5px var(--ds-link); }
+.chat-suggestions button:disabled { opacity: 0.5; cursor: default; }
+.chat-ask-heading h2 small { display: block; margin-top: 1px; color: var(--ds-faint); font-family: Figtree, system-ui, sans-serif; font-size: 12px;
+  font-weight: 700; letter-spacing: 0; }

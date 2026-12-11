@@ -1,7 +1,7 @@
 /**
- * Step 3's chat with the team lead. Each message asks oma-agent to revise the plan; once the revision lands, the
- * team lead's reply says what changed, read from the plan itself. The conversation, the campaigns taken out and the
- * folded state live in this tab's session, so a reload keeps them.
+ * Step 3's chat with the team lead. Each message asks oma-agent to revise the plan; while a revision runs, a message
+ * guides it instead. Once the revision lands, the team lead's reply says what changed, read from the plan itself. The
+ * conversation, the campaigns taken out and the folded state live in this tab's session, so a reload keeps them.
  */
 
 "use client";
@@ -14,7 +14,7 @@ import type { CampaignPreview } from "@/lib/onboarding-findings";
 
 import { planDiff, revisionReply, type PlanChange } from "./plan-diff";
 
-export type PlanMessage = { id: number; from: "you" | "lead"; text: string; changes?: PlanChange[] };
+export type PlanMessage = { id: number; from: "you" | "lead"; text: string; changes?: PlanChange[]; steer?: true };
 export type PlanChatState = {
   messages: PlanMessage[];
   /** Campaigns a revision took out, kept so they can be ticked back in. */
@@ -105,6 +105,20 @@ export function asked(state: PlanChatState, text: string, campaigns: CampaignPre
     pending: { before: campaigns, sent: false }, order: placed(state.order, campaigns), opening: state.opening ?? opening };
 }
 
+/**
+ * Guidance for the running revision, shown where it was sent: before the team lead's reply even when the revision
+ * lands while the guidance is still on its way. The request it guides stays pending.
+ */
+export function steered(state: PlanChatState, text: string): PlanChatState {
+  return { ...state, messages: [...state.messages, { id: nextId(state.messages), from: "you", text, steer: true }] };
+}
+
+/** Takes back guidance the revision didn't take, so it goes back in the box instead. */
+export function unsteered(state: PlanChatState, text: string): PlanChatState {
+  const index = state.messages.findLastIndex((message) => message.steer && message.text === text);
+  return index < 0 ? state : { ...state, messages: state.messages.toSpliced(index, 1) };
+}
+
 /** Once the revision lands: the team lead's reply, and the cards' marks and removed campaigns brought up to date. */
 export function landed(state: PlanChatState, campaigns: CampaignPreview[]): PlanChatState {
   if (!state.pending) return state;
@@ -139,7 +153,9 @@ function Changes({ changes }: { changes: PlanChange[] }) {
 
 function Message({ message }: { message: PlanMessage }) {
   if (message.from === "you") {
-    return <li className="flow-pc-msg" data-from="you"><div><span className="flow-pc-who">You</span><p>{message.text}</p></div></li>;
+    return <li className="flow-pc-msg" data-from="you" data-steer={message.steer || undefined}>
+      <div><span className="flow-pc-who">{message.steer ? "You · while revising" : "You"}</span><p>{message.text}</p></div>
+    </li>;
   }
   return <li className="flow-pc-msg" data-from="lead">
     <CrewAvatar role="Team lead" size={30} />
@@ -147,22 +163,29 @@ function Message({ message }: { message: PlanMessage }) {
   </li>;
 }
 
-export function PlanChat({ messages, opening, ideas, revising, sending, error, onSend, onFold }: {
-  messages: PlanMessage[]; opening: string; ideas: string[]; revising: boolean; sending: boolean; error?: string;
-  onSend: (text: string) => void; onFold: () => void;
+export function PlanChat({ messages, opening, ideas, revising, sending, steering, error, onSend, onSteer, onFold }: {
+  messages: PlanMessage[]; opening: string; ideas: string[]; revising: boolean; sending: boolean; steering: boolean; error?: string;
+  onSend: (text: string) => void;
+  /** Guides the running revision; false when it didn't take, so the text goes back in the box. */
+  onSteer: (text: string) => Promise<boolean>;
+  onFold: () => void;
 }) {
   const [text, setText] = useState("");
   const id = useId();
   const list = useRef<HTMLOListElement>(null);
   const busy = revising || sending;
-  const ready = text.trim().length > 0 && !busy;
+  // While a revision runs, a message guides it rather than waiting for it to finish.
+  const steers = revising && !sending;
+  const ready = text.trim().length > 0 && !sending && !steering;
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [messages.length, busy]);
   const submit = () => {
     if (!ready) return;
-    onSend(text.trim());
+    const value = text.trim();
     setText("");
+    if (steers) void onSteer(value).then((taken) => { if (!taken) setText((current) => current || value); });
+    else onSend(value);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -186,7 +209,7 @@ export function PlanChat({ messages, opening, ideas, revising, sending, error, o
           <CrewAvatar role="Team lead" size={30} />
           <div><span className="flow-pc-who">Team lead</span>
             <p className="flow-pc-working"><span className="ds-ring" style={{ "--ring-size": "14px" } as CSSProperties} aria-hidden="true" />
-              Revising your plan. It updates here when it’s done.</p></div>
+              Revising your plan. It updates here when it’s done. You can keep guiding it.</p></div>
         </li>}
       </ol>
       {error && <p className="ds-problem" role="alert">{error}</p>}
@@ -194,15 +217,17 @@ export function PlanChat({ messages, opening, ideas, revising, sending, error, o
         {ideas.map((idea) => <Cushion key={idea} type="button" size="sm" className="flow-pc-idea" onClick={() => setText(idea)}>{idea}</Cushion>)}
       </div>}
       <form className="flow-pc-compose" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-        <label htmlFor={`${id}-box`} className="sr-only">Message the team lead</label>
-        <textarea id={`${id}-box`} rows={2} maxLength={3900} value={text} disabled={busy} onKeyDown={onKeyDown}
+        <label htmlFor={`${id}-box`} className="sr-only">{steers ? "Guide the revision" : "Message the team lead"}</label>
+        <textarea id={`${id}-box`} rows={2} maxLength={3900} value={text} disabled={sending} readOnly={steering} onKeyDown={onKeyDown}
           onChange={(event) => setText(event.target.value)}
-          placeholder={busy ? "The team lead is revising the plan…" : "Message the team lead"} />
+          placeholder={sending ? "Sending your change…" : steers ? "Guide the revision while it runs…" : "Message the team lead"} />
         <div className="flow-pc-tools">
-          <span>Enter to send</span>
-          <button type="submit" className={ready ? "ds-cushion flow-pc-send" : "flow-pc-send"} data-tone="navy" aria-label="Send to the team lead"
+          <span>{steers ? "Enter to guide the revision" : "Enter to send"}</span>
+          <button type="submit" className={ready ? "ds-cushion flow-pc-send" : "flow-pc-send"} data-tone="navy"
+            aria-label={steering ? "Guiding the revision…" : steers ? "Guide the revision" : "Send to the team lead"}
+            title={steers ? "Guide the revision" : undefined}
             aria-disabled={!ready || undefined}>
-            {sending ? <span className="ds-ring" style={{ "--ring-size": "14px" } as CSSProperties} aria-hidden="true" />
+            {sending || steering ? <span className="ds-ring" style={{ "--ring-size": "14px" } as CSSProperties} aria-hidden="true" />
               : <Send size={16} strokeWidth={2.2} aria-hidden="true" />}
           </button>
         </div>

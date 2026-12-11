@@ -1,7 +1,10 @@
-/** Every board's blocked tasks for Approvals, each with why it stopped, what it offers to answer, and its campaign. */
+/**
+ * Every board's blocked tasks for Approvals, each with what it offers to answer and its campaign. The card leads with
+ * plain words, the agent's summary of its question or why OMA stopped it, as the campaign's Overview does.
+ */
 
-import { blockedReason, type TaskBoard, type TaskDetail } from "../tasks";
-import { campaignBoard } from "./campaign-blockers";
+import { blockedReason, type TaskBoard } from "../tasks";
+import { blockerText, campaignBoard } from "./campaign-blockers";
 import { listWorkspaceTasks, readWorkspaceTask } from "./workspace-tasks";
 
 /** At most this many are read in full; the rest are counted. */
@@ -15,17 +18,22 @@ export type BlockedTask = {
   assignee: string;
   /** The campaign whose board the task is on, when one is. */
   campaign?: { id: string; name: string };
+  /** What the reviewer reads first: the agent's plain words for its question, or why OMA stopped the task. */
+  summary: string;
+  /** OMA stopped the task after failed runs: nobody asked a question, so the reviewer tries again or closes it. */
+  stopped: boolean;
+  /** Why it stopped in the agent's or the worker's own words, for the technical details. */
   reason: string;
-  /** The open blocker an answer must still match; absent when the task's detail couldn't be read. */
-  block?: { event: number; options: string[] };
-  comments: TaskDetail["comments"];
+  /** The newest comment's plain words, when they say something new. */
+  latest?: string;
+  /** Raw text kept out of the card: the newest comment when it isn't plain, for the technical details. */
+  technical?: string;
+  /** The open blocker an answer must still match, and when it started; absent when the task's detail couldn't be read. */
+  block?: { event: number; options: string[]; at?: number | null };
   createdAt: number | null;
 };
 
 export type BlockedTasks = { items: BlockedTask[]; more: number; error?: string };
-
-/** The newest comments, so the person sees what was already said before answering. */
-const recentComments = 3;
 
 export async function readBlockedTasks(campaigns: { id: string; name: string; board: string }[], load = listWorkspaceTasks,
   read = readWorkspaceTask): Promise<BlockedTasks> {
@@ -49,7 +57,7 @@ export async function readBlockedTasks(campaigns: { id: string; name: string; bo
     const campaign = owner.get(board.slug);
     return {
       board: board.slug, boardName: board.name, id: task.id, title: task.title || "Untitled task", assignee: task.assignee,
-      reason, comments: detail?.comments.slice(-recentComments) ?? [], createdAt: task.createdAt,
+      createdAt: task.createdAt, ...blockerText(detail, reason, task.failure),
       ...(campaign && { campaign }), ...(detail?.block && { block: detail.block }),
     };
   }));

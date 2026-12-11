@@ -53,7 +53,7 @@ from .model_catalog import MODEL_KEY
 from .monitoring_plan import plan_in_background, read_campaign_plan
 from .onboarding import (
     confirm_onboarding, onboarding_activity, onboarding_post_media, onboarding_posts, onboarding_progress,
-    onboarding_search, request_plan_changes, start_onboarding,
+    onboarding_search, request_plan_changes, start_onboarding, steer_plan_revision,
 )
 from .paths import MAX_FILE_SIZE, managed_path, open_directory, read_file, replace_file
 from .process import run_campaign_command
@@ -2445,6 +2445,8 @@ def workspace_task_detail(home, slug, task_id):
         "task": progress_task(task), "body": progress_content(task.get("body"), 6000),
         "userSummary": progress_content(task.get("user_summary"), 6000) or None,
         **blocker(task, result),
+        # Set only while OMA holds the task after failed runs: why, without ids, codes or logs.
+        "stopSummary": progress_content(result.get("stop_summary"), 300) or None,
         "commentsOmitted": result.get("comments_omitted", 0),
         "comments": [
             {"id": item["id"], "author": progress_content(item.get("author"), 254),
@@ -2871,7 +2873,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         handler = {
-            external_mcp.ADMIN_PATH: lambda: external_mcp.serve_admin(self),
+            external_mcp.ADMIN_PATH: lambda: external_mcp.serve_admin(
+                self, lambda: default_tools.reconcile_external(self.server.root, self.server.edit_lock)),
             default_tools.PATH: lambda: default_tools.serve(self),
             provider_auth.PATH: lambda: reply_with(self, lambda: provider_auth.update(
                 self.server.root.parent, self.read_update(1024))),
@@ -2883,6 +2886,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             "/workspace/onboarding/start": self.post_onboarding,
             "/workspace/onboarding/confirm": self.post_onboarding,
             "/workspace/onboarding/changes": self.post_onboarding,
+            "/workspace/onboarding/steer": self.post_onboarding,
             "/workspace/channels/whatsapp": self.post_whatsapp_link,
             "/workspace/apps/wordpress/brand": self.post_wordpress_brand,
         }.get(self.path)
@@ -3018,6 +3022,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 if not isinstance(text, str) or set(request) != {"text"}:
                     raise WorkspaceError(422, "Describe the changes you want to the plan.")
                 result = request_plan_changes(home, "the console user", text)
+            elif self.path.endswith("/steer"):
+                text = mapping(request).get("text")
+                if not isinstance(text, str) or set(request) != {"text"}:
+                    raise WorkspaceError(422, "Describe how the revision should change.")
+                result = steer_plan_revision("the console user", text)
             else:
                 if (not isinstance(request, dict) or request.keys() - {"startCampaigns"}
                         or request.get("startCampaigns", False) is not False):
@@ -3234,6 +3243,8 @@ def main():
         pending = pending_campaign_pauses(server.root)
         if pending:
             Thread(target=recover_campaign_pauses, args=(server.root, pending, server.edit_lock), daemon=True).start()
+        # Endpoints registered before an upgrade, or while a sync failed, reach the default agent now.
+        Thread(target=default_tools.reconcile_external, args=(server.root, server.edit_lock), daemon=True).start()
         recovery = PublicationRecoveryWorker(server.root.parent, edit_lock=server.edit_lock)
         directories = DirectoryRecoveryWorker(server.root.parent)
         try:

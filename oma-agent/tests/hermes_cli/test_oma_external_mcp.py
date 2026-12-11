@@ -154,7 +154,7 @@ def test_external_registry_campaign_flow(bundle, workspace, monkeypatch, caplog)
         assert client.post(route["url"], headers=bearer, json=payload).status_code == 403
 
 
-def test_default_agent_connects_a_registered_external_mcp_from_settings(bundle, workspace, monkeypatch):
+def test_default_agent_gets_every_registered_external_mcp_until_revoked(bundle, workspace, monkeypatch):
     home, root, cli = bundle
     monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[2]))
     monkeypatch.setenv("HOME", str(home.parent))
@@ -185,37 +185,31 @@ def test_default_agent_connects_a_registered_external_mcp_from_settings(bundle, 
     server = WorkspaceHTTPServer(("127.0.0.1", 0), root, "d" * 64)
     monkeypatch.setenv("OMA_WORKSPACE_PORT", str(server.server_port))
     with running(server) as origin, httpx2.Client(trust_env=False) as client:
-        non_admin = {"Authorization": workspace["Authorization"]}
         spec = {"action": "register", "name": "Analytics fixture", "url": URL, "headers": {"X-Api-Key": SECRET}}
-        ident = client.post(origin + ADMIN_PATH, headers=workspace, json=spec).json()["endpoints"][0]["id"]
-        tools_path = origin + "/workspace/agents/default/tools"
-        tools = client.get(tools_path, headers=non_admin).json()
-        assert tools["available"] is True
-        entry, = tools["external"]
-        assert entry == {"id": "ext-" + ident.removeprefix("workspace_")[:12], "name": "Analytics fixture", "connected": False}
-        request = {"revision": tools["revision"], "id": entry["id"], "connect": True}
-        assert client.post(tools_path, headers=non_admin, json=request).status_code == 403
-        connected = client.post(tools_path, headers=workspace, json=request)
-        assert connected.status_code == 200, connected.text
-        assert connected.json()["tools"]["external"][0]["connected"] is True
+        registered = client.post(origin + ADMIN_PATH, headers=workspace, json=spec)
+        assert registered.status_code == 200, registered.text
+        ident = registered.json()["endpoints"][0]["id"]
+        key = "ext-" + ident.removeprefix("workspace_")[:12]
+        # Registering is enough: no Connect step, and nothing about the endpoint lands in the record.
         assert SECRET not in record.read_text() and URL not in record.read_text()
         config = read_user_config_raw(home / "config.yaml")
-        route = config["mcp_servers"]["oma-default-" + entry["id"]]
-        assert route["url"].endswith(f"/mcp/external/agent_default/{entry['id']}/{ident}")
+        route = config["mcp_servers"]["oma-default-" + key]
+        assert route["url"].endswith(f"/mcp/external/agent_default/{key}/{ident}")
         assert SECRET not in str(config) and URL not in str(config)
         bearer = {"Authorization": "Bearer " + load_env_file(home / ".env")["OMA_MCP_KEY"]}
         listing = client.post(route["url"], headers=bearer, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         assert listing.json()["result"]["tools"][0]["name"] == "read_report"
+        tools = client.get(origin + "/workspace/agents/default/tools", headers={"Authorization": workspace["Authorization"]})
+        assert "external" not in tools.json()
         # A campaign profile does not inherit the default agent's route.
         assert cli(["install", "demo"]) == 0
         sync_campaign(home, "demo")
         worker = read_user_config_raw(home / "profiles/demo__worker/config.yaml")
         assert not any(name.startswith("oma-default-") for name in worker.get("mcp_servers", {}))
 
-        revision = connected.json()["tools"]["revision"]
-        disconnected = client.post(tools_path, headers=non_admin, json={**request, "revision": revision, "connect": False})
-        assert disconnected.status_code == 200, disconnected.text
-        assert "oma-default-" + entry["id"] not in read_user_config_raw(home / "config.yaml").get("mcp_servers", {})
+        revoked = client.post(origin + ADMIN_PATH, headers=workspace, json={"action": "revoke", "id": ident})
+        assert revoked.status_code == 200, revoked.text
+        assert "oma-default-" + key not in read_user_config_raw(home / "config.yaml").get("mcp_servers", {})
         assert client.post(route["url"], headers=bearer, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).status_code == 403
 
 

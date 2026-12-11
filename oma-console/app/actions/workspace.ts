@@ -144,12 +144,18 @@ export async function updateCampaignPublicationAction(
       await changeCampaignPublicationSchedule(campaignId, publicationId, { ...reviewed, scheduled_at: form.get("scheduled_at") });
       return { message: "Release time saved." };
     }
-    if (operation === "edit") {
+    if (operation === "edit" || operation === "edit-approve") {
       const text = form.get("text");
       const title = form.get("title");
-      await editCampaignPublication(campaignId, publicationId, { revision: reviewed.revision, approver: user.id,
+      const edited = await editCampaignPublication(campaignId, publicationId, { revision: reviewed.revision, approver: user.id,
         text: typeof text === "string" ? text : undefined, ...(typeof title === "string" && { title }) });
-      return { message: "Edit saved. Approve it when it reads right." };
+      if (operation === "edit") return { message: "Edit saved. Approve it when it reads right." };
+      // The reviewer approves the words they just wrote: the edit's own revision, so nobody else's change slips in.
+      const accountId = form.get("account_id");
+      const approved = await approveCampaignPublication(campaignId, publicationId, { revision: edited.revision,
+        schedule_version: edited.schedule_version || undefined, approver: user.id,
+        ...(typeof accountId === "string" && accountId && { account_id: accountId }) });
+      return { message: approved.task_id ? "Edit saved and approved. Publisher task saved." : "Edit saved and approved." };
     }
     if (operation === "person-done") {
       await finishCampaignPersonStep(campaignId, publicationId, { revision: reviewed.revision, approver: user.id });

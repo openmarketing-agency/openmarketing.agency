@@ -3,6 +3,7 @@
  * reviewer, the brand details its directory listings asked for, and the agents' recent work as a timeline.
  */
 
+import { answersSomeone, draftHeadline, draftPlace, draftShape } from "./draft-identity";
 import { agentRole } from "./onboarding-progress";
 import { platformName } from "./publication-labels";
 import type { CampaignPublication } from "./server/agent-publications";
@@ -15,30 +16,11 @@ export function waitingForYou(publications: CampaignPublication[]) {
   return publications.filter(({ status, kind }) => status === "pending_approval" && !submissions.has(kind)).reverse();
 }
 
-/** Where a reply goes, in the platform's own terms: "r/selfhosted" on Reddit, "@dana" on X. */
-function replyPlace({ platform, target }: CampaignPublication) {
-  if (!target) return "";
-  if (platform === "reddit") {
-    const community = /\/r\/([A-Za-z0-9_]+)/.exec(target.url)?.[1];
-    if (community) return `r/${community}`;
-  }
-  if (target.author) return platform === "x" || platform === "twitter" ? `@${target.author.replace(/^@/, "")}` : target.author;
-  return "";
-}
-
-const kindNames: Record<string, string> = { post: "Post", reply: "Reply", comment: "Comment", email: "Email" };
-
 /** A waiting draft's tab label and card title, such as "r/selfhosted" and "Reply in r/selfhosted". */
 export function draftLabels(publication: CampaignPublication) {
-  const place = replyPlace(publication);
-  const platform = platformName(publication.platform);
-  const kind = kindNames[publication.kind] ?? "Post";
-  if (place) {
-    const preposition = place.startsWith("r/") ? "in" : "to";
-    return { tab: place, title: `${kind} ${preposition} ${place}` };
-  }
-  const title = publication.content.title?.trim();
-  return { tab: title && title.length <= 24 ? title : platform, title: title || `${platform} ${kind.toLowerCase()}` };
+  const title = draftHeadline(publication);
+  if (answersSomeone(draftShape(publication))) return { tab: draftPlace(publication), title };
+  return { tab: title.length <= 24 ? title : platformName(publication.platform), title };
 }
 
 export type ListingAsk = {
@@ -78,10 +60,16 @@ export type CampaignBlocker = {
   title: string;
   /** The agent the task is assigned to, such as "demo__publisher". */
   assignee: string;
-  /** Why it stopped, in the agent's words. */
+  /** What the reviewer reads first: the agent's plain words for its question, or why OMA stopped the task. */
+  summary: string;
+  /** OMA stopped the task after failed runs: nobody asked a question, so the reviewer tries again or closes it. */
+  stopped: boolean;
+  /** Why it stopped in the agent's or the worker's own words, for the technical details. */
   reason: string;
-  /** The agent's newest word on it, from its latest comment, when that says something new. */
+  /** The newest comment's plain words, when they say something new. */
   latest?: string;
+  /** Raw text kept out of the card: the newest comment when it isn't plain, for the technical details. */
+  technical?: string;
   /** The open blocker an answer must match, when it started and the answers its agent offered; absent when it couldn't be read. */
   block?: { event: number; options: string[]; at?: number | null };
 };
@@ -255,7 +243,7 @@ export function wentOutToday(publications: CampaignPublication[], now = new Date
 
 /** A scheduled run of one of the campaign's agents, as the progress snapshot gives it. */
 export type ScheduledRun = { id: string; agent: string; name: string; state: string; nextRun: string };
-export type Upcoming = { key: string; what: string; when: string; platform?: string; role?: string; who?: string };
+export type Upcoming = { key: string; what: string; when: string; at: number; platform?: string; role?: string; who?: string };
 
 /**
  * What happens next without the reviewer, soonest first: approved posts waiting for their time, then the agents'
@@ -274,7 +262,7 @@ export function comingUp(publications: CampaignPublication[], runs: ScheduledRun
     return [{ at, key: `run:${run.id}`, role, who: agents[run.agent] || role, what: commandWords(run.name.trim()) }];
   });
   return [...posts, ...scheduled].sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, limit)
-    .map(({ at, ...item }) => ({ ...item, when: shortWhen(at, now) }));
+    .map(({ at, ...item }) => ({ ...item, at: at.getTime(), when: shortWhen(at, now) }));
 }
 
 /**
@@ -287,6 +275,16 @@ export function justStarted(running: boolean, publications: CampaignPublication[
   if (!activity) return undefined;
   const dayAgo = now.getTime() / 1000 - 86_400;
   return activity.nextOffset === null && activity.entries.filter(isWork).every(({ at }) => at !== null && at >= dayAgo);
+}
+
+/** A worker's exit or crash record, such as "pid 32586 exited with code 130 …", rather than words for a person. */
+export function isRunFailure(text: string) {
+  return /^(?:pid \d+ (?:killed|not alive)|stale_lock=)|\bexited with code -?\d+|Worker's last output:|Traceback \(most recent call last\)/i.test(text.trim());
+}
+
+/** Words a person can read as they are: no task ids, machine timestamps or exit records. */
+export function isPlain(text: string) {
+  return Boolean(text.trim()) && !/\bt_[0-9a-f]{6,}\b|\b\d{4}-\d\d-\d\dT\d\d:\d\d|\bpid \d+\b|exited with code/i.test(text);
 }
 
 /** How long something has waited, from its start in seconds: "5 min", "3 h", "2 days". */

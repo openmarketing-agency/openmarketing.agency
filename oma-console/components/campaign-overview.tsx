@@ -7,25 +7,25 @@
 
 "use client";
 
-import { useActionState, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useActionState, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Pencil, Send, TriangleAlert } from "lucide-react";
 
-import type { answerBlockedTask } from "@/app/actions/tasks";
+import type { answerBlockedTask, operateTask } from "@/app/actions/tasks";
 import type { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { CrewAvatar, Cushion, objects } from "@/components/design-system";
 import { CampaignChatContext, type ChatAbout } from "@/components/campaign-chat-context";
 import { RunView } from "@/components/campaign-run-view";
 import { ToolSyncFailed } from "@/components/campaign-tool-sync";
 import { NativePreview, PlatformMark } from "@/components/native-preview";
-import { PublicationEditor } from "@/components/publication-editor";
 import { useCampaignFeed } from "@/components/use-campaign-feed";
 import {
   activityDays, comingUp, draftLabels, goesOutAt, justStarted, listingAsk, publicationIssues, waitedFor, waitingForYou, wentOutToday,
   type ActivityRow, type CampaignBlocker, type ListingAsk, type PublicationIssue, type ScheduledRun,
 } from "@/lib/campaign-overview";
-import { approvalPath, approvalsPath, campaignPath, campaignTasksPath, taskPath } from "@/lib/console-links";
+import { approvalPath, approvalsPath, campaignPath, campaignTasksPath, draftEditorPath, taskPath } from "@/lib/console-links";
+import { draftAboutPrefix } from "@/lib/draft-chat";
 import { taskTally } from "@/lib/campaign-task-groups";
 import { agentRole } from "@/lib/onboarding-progress";
 import { platformName } from "@/lib/publication-labels";
@@ -38,7 +38,10 @@ import type { CampaignProgressSnapshot } from "@/lib/server/campaign-progress";
 
 type UpdatePublication = typeof updateCampaignPublicationAction;
 /** The Tasks page's own actions, passed in so this client component never loads the server modules. */
-export type TaskActions = { answer: typeof answerBlockedTask };
+export type TaskActions = { answer: typeof answerBlockedTask; operate: typeof operateTask };
+
+/** The person's answer when they try a stopped task again without saying what to change. */
+const retryNote = "Try again from where the last run stopped.";
 
 const noCrew: string[] = [];
 const noRuns: ScheduledRun[] = [];
@@ -46,10 +49,7 @@ type ActivityFeed = ReturnType<typeof useCampaignFeed<CampaignActivityIndex>>;
 
 /** What "Ask for changes" tells the agents about a draft: which one, and its words as the reviewer sees them. */
 export function draftAbout(item: CampaignPublication, key: number): ChatAbout {
-  const { title } = draftLabels(item);
-  const text = item.content.text.length > 4000 ? item.content.text.slice(0, 4000) + "…" : item.content.text;
-  return { key, label: title, prefix: `[About the draft "${title}" waiting for my approval in this campaign `
-    + `(publication ${item.id}, revision ${item.revision}). It reads:\n${text}\nWhat should change:]` };
+  return { key, label: draftLabels(item).title, prefix: draftAboutPrefix(item) };
 }
 
 export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, connectHref, agents, update, blockers, taskCounts, tasks, chat, crew = noCrew, askDraft, running = false, approves = true }: {
@@ -81,7 +81,7 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
   const [trace, setTrace] = useState<ActivityRow>();
   const [expanded, setExpanded] = useState(false);
   // What the reviewer's last answer to a blocked task did; it stays after the task leaves the deck.
-  const [unblocked, setUnblocked] = useState<{ role: string; text: string }>();
+  const [unblocked, setUnblocked] = useState<{ role: string; heading: string; text: string }>();
   const [about, setAbout] = useState<ChatAbout | undefined>(() => {
     const asked = chat && askDraft ? publications.find(({ id, status }) => id === askDraft && status === "pending_approval") : undefined;
     return asked && draftAbout(asked, 1);
@@ -136,7 +136,7 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
         {unblocked && (
           <section className="cmp-dcard cmp-dq" data-done="" role="status">
             <span className="cmp-dq-face" aria-hidden="true"><CrewAvatar role={unblocked.role} size={44} /></span>
-            <div className="cmp-dq-copy"><strong>Unblocked</strong><span>{unblocked.text}</span></div>
+            <div className="cmp-dq-copy"><strong>{unblocked.heading}</strong><span>{unblocked.text}</span></div>
             <Cushion type="button" tone="white" size="control" onClick={() => setUnblocked(undefined)}>Dismiss</Cushion>
           </section>
         )}
@@ -308,7 +308,7 @@ function blockedBy({ assignee }: CampaignBlocker, agents: Record<string, string>
 function WaitingDeck({ campaignId, blockers, issues, ask, items, agents, update, tasks, onAsk, onUnblocked }: {
   campaignId: string; blockers: CampaignBlocker[]; issues: PublicationIssue[]; ask?: ListingAsk; items: CampaignPublication[];
   agents: Record<string, string>; update: UpdatePublication; tasks: TaskActions; onAsk?: (item: CampaignPublication) => void;
-  onUnblocked: (note: { role: string; text: string }) => void;
+  onUnblocked: (note: { role: string; heading: string; text: string }) => void;
 }) {
   // Answered tasks leave the deck at once; the page's refresh then drops them for good.
   const [answered, setAnswered] = useState<string[]>([]);
@@ -398,45 +398,56 @@ function DeckPager({ position, total, onMove }: { position: number; total: numbe
  */
 function BlockerCard({ blocker, who, role, tasks, pager, onAnswered }: {
   blocker: CampaignBlocker; who: string; role: string; tasks: TaskActions; pager: ReactNode;
-  onAnswered: (note: { role: string; text: string }) => void;
+  onAnswered: (note: { role: string; heading: string; text: string }) => void;
 }) {
   const router = useRouter();
   const prefix = useId();
   const [busy, setBusy] = useState<string>();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
-  const { board, id, title, assignee, reason, latest, block } = blocker;
+  const { board, id, title, assignee, summary, stopped, reason, latest, technical, block } = blocker;
   const options = block?.options ?? [];
   const since = block?.at ? waitedFor(block.at) : "";
 
-  async function answer(key: string, choice: { option: number } | { body: string }) {
+  async function settle(key: string, send: () => Promise<{ error?: string; message?: string }>, done: string, heading = "Unblocked") {
     setBusy(key);
     setError("");
-    const result = block
-      ? await tasks.answer(board, id, block.event, choice).catch(() => ({ error: "Couldn’t reach OMA. Try again.", message: undefined }))
-      : { error: "Refresh the page, then answer this task.", message: undefined };
+    const result = await send().catch(() => ({ error: "Couldn’t reach OMA. Try again.", message: undefined }));
     setBusy(undefined);
     if (result.error) return setError(result.error);
-    onAnswered({ role, text: `${title}: ${result.message ?? "Sent. The task continues."}` });
+    onAnswered({ role, heading, text: `${title}: ${result.message ?? done}` });
     router.refresh();
   }
+  const answer = (key: string, choice: { option: number } | { body: string }) => settle(key, async () => block
+    ? tasks.answer(board, id, block.event, choice) : { error: "Refresh the page, then answer this task." }, "Sent. The task continues.");
 
   const tech = [`Task: ${id}`, `Board: ${board}`, ...(assignee ? [`Agent: ${assignee}`] : []),
-    ...(block?.at ? [`Blocked since: ${new Date(block.at * 1000).toISOString().replace("T", " ").slice(0, 16)} UTC`] : [])].join("\n");
+    ...(block?.at ? [`Blocked since: ${new Date(block.at * 1000).toISOString().replace("T", " ").slice(0, 16)} UTC`] : []),
+    ...(reason && reason !== summary ? ["", stopped ? "Last error:" : "Reason:", reason] : []),
+    ...(technical ? ["", "Latest comment:", technical] : [])].join("\n");
   return (
     <article className="cmp-dcard" aria-labelledby={`${prefix}-h`}>
       <div className="cmp-dcard-head">
         <CrewAvatar role={role} size={22} title={who} />
         <strong>{who}</strong>
-        <span>{since ? `stuck ${since}` : "blocked"}</span>
+        <span>{stopped ? "paused by OMA" : since ? `stuck ${since}` : "blocked"}</span>
         {pager}
       </div>
       <div className="cmp-bq">
         <h3 id={`${prefix}-h`} className="cmp-bq-h">{title}</h3>
-        {reason && <p className="cmp-bq-p" data-open={open || undefined}>{reason}</p>}
+        <p className="cmp-bq-p" data-open={open || undefined}>{summary}</p>
         {latest && <p className="cmp-bq-latest" data-open={open || undefined}><strong>Latest</strong> {latest}</p>}
-        {(reason.length > 220 || (latest?.length ?? 0) > 120) && <button type="button" className="cmp-bq-more" onClick={() => setOpen(!open)}>
+        {(summary.length > 220 || (latest?.length ?? 0) > 120) && <button type="button" className="cmp-bq-more" onClick={() => setOpen(!open)}>
           {open ? "Show less" : "Show all"}</button>}
+        {stopped && <div className="cmp-dcard-actions">
+          <span className="cmp-dcard-buttons">
+            <Cushion type="button" tone="navy" className="cmp-act" disabled={Boolean(busy)} onClick={() => void answer("retry", { body: retryNote })}>
+              {busy === "retry" ? "Starting…" : "Try again"}</Cushion>
+            <Cushion type="button" tone="white" className="cmp-act" disabled={Boolean(busy)}
+              onClick={() => void settle("close", () => tasks.operate(board, id, "archive"), "Task archived.", "Closed")}>
+              {busy === "close" ? "Closing…" : "Close task"}</Cushion>
+          </span>
+        </div>}
         {options.length > 0 && <div className="cmp-bq-c" role="group" aria-label="Answers the task offers">
           {options.map((option, index) => (
             <button key={option} type="button" className="cmp-bq-o" disabled={Boolean(busy)} onClick={() => void answer(`option-${index}`, { option: index })}>
@@ -453,8 +464,9 @@ function BlockerCard({ blocker, who, role, tasks, pager, onAnswered }: {
           void answer("reply", { body: reply });
         }}>
           <input name="reply" maxLength={maxTaskComment} disabled={Boolean(busy)} autoComplete="off"
-            aria-label={options.length ? `Or tell ${who} something else` : `Reply to ${who}`}
-            placeholder={options.length ? `Or tell ${who} something else` : `Reply to ${who}: answer, or say what to do instead`} />
+            aria-label={stopped ? `Or tell ${who} what to change` : options.length ? `Or tell ${who} something else` : `Reply to ${who}`}
+            placeholder={stopped ? `Or tell ${who} what to change, then try again` : options.length ? `Or tell ${who} something else`
+              : `Reply to ${who}: answer, or say what to do instead`} />
           <button type="submit" className="cmp-bq-send" disabled={Boolean(busy)} aria-label={busy === "reply" ? "Sending…" : "Send and continue"}>
             <Send size={16} strokeWidth={2.4} aria-hidden="true" /></button>
         </form>
@@ -498,14 +510,7 @@ function DraftCard({ campaignId, item, pager, update, onDone, onAsk }: {
 }) {
   const router = useRouter();
   const [result, action, pending] = useActionState(update.bind(null, campaignId, item.id), {});
-  const [editing, setEditing] = useState(false);
-  const [edited, setEdited] = useState("");
   const approved = Boolean(result.message) && !result.error;
-  const saved = useCallback((message: string) => {
-    setEditing(false);
-    setEdited(message);
-    router.refresh();
-  }, [router]);
   // Move on once per approval; the refresh it triggers re-renders this card with a new onDone.
   const handled = useRef(false);
   useEffect(() => {
@@ -525,15 +530,13 @@ function DraftCard({ campaignId, item, pager, update, onDone, onAsk }: {
         {when && <span>{when}</span>}
         {pager}
       </div>
-      {editing
-        ? <PublicationEditor campaignId={campaignId} item={item} update={update} onSaved={saved} onCancel={() => setEditing(false)} />
-        : <NativePreview item={item} />}
-      {!editing && <div className="cmp-dcard-actions">
+      <NativePreview item={item} />
+      <div className="cmp-dcard-actions">
         {result.error && !pending && <p className="cmp-problem" role="alert">{result.error}</p>}
-        {edited && !result.error && <p className="cmp-dcard-saved" role="status"><Check size={15} strokeWidth={3} aria-hidden="true" />{edited}</p>}
         <span className="cmp-dcard-buttons">
-          <Cushion type="button" tone="white" className="cmp-act" disabled={pending || approved} onClick={() => { setEdited(""); setEditing(true); }}>
-            <Pencil size={15} aria-hidden="true" />Edit</Cushion>
+          {/* The draft's own editor: its words changed in place, beside a chat with the agent that wrote it. */}
+          <Cushion asChild tone="white" className="cmp-act"><Link href={draftEditorPath(campaignId, item.id)}>
+            <Pencil size={15} aria-hidden="true" />Edit</Link></Cushion>
           {onAsk && <Cushion type="button" tone="white" className="cmp-act" disabled={pending || approved} onClick={() => onAsk(item)}>Ask for changes</Cushion>}
           {item.accountChoice === "choose"
             ? <Cushion asChild tone="navy" className="cmp-act"><Link href={review}>Choose account</Link></Cushion>
@@ -549,7 +552,7 @@ function DraftCard({ campaignId, item, pager, update, onDone, onAsk }: {
               </form>
             )}
         </span>
-      </div>}
+      </div>
     </article>
   );
 }

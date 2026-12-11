@@ -10,14 +10,15 @@ from secrets import token_hex
 from urllib.parse import urlsplit
 
 from hermes_cli.oma_campaigns.connection_state import (
-    CONNECTORS, DEFAULT_PREFIX, IDENTIFIER, WORKSPACE_ENDPOINT, default_tool_bindings, matches, saved_bindings, selected_ids,
+    CONNECTORS, DEFAULT_PREFIX, IDENTIFIER, WORKSPACE_ENDPOINT, default_external_key, default_tool_bindings, matches,
+    saved_bindings, selected_ids,
 )
 from hermes_cli.oma_campaigns.source import _member, read_mapping
 from hermes_constants import named_profile_is_live
 from utils import atomic_write_text
 
 from .integration_bindings import _managed_target, _read_private, private_directory
-from . import DEFAULT_WORKSPACE_PORT, external_mcp
+from . import DEFAULT_WORKSPACE_PORT, external_mcp, external_mcp_oauth
 
 KEY_NAME = "OMA_MCP_KEY"
 # The default standalone agent's route scope. "_" never appears in a campaign ID, so it can't collide.
@@ -147,12 +148,34 @@ def active_bindings(home: Path, campaign: dict) -> dict:
             if app in selected and binding and _usable(home, campaign["id"], app, binding)}
 
 
+def default_external_bindings(home: Path) -> dict:
+    """Every registered External MCP, keyed for the default agent: registering one gives it to the
+    default agent and revoking it takes it away. An OAuth endpoint joins once it is authorized."""
+    if not external_mcp.available(home):
+        return {}
+    return {default_external_key(ident): {"source": "external-mcp", "endpoint_id": ident}
+            for ident, entry in external_mcp.entries(home).items()
+            if entry.auth != "oauth" or external_mcp_oauth.authorized(home, ident)}
+
+
+def _default_scope_bindings(home: Path, record: dict) -> dict:
+    # Registry-backed bindings replace any saved per-endpoint choice from the old Connect control.
+    saved = {key: binding for key, binding in default_tool_bindings(record).items() if not _external_id(binding)}
+    return {**saved, **default_external_bindings(home)}
+
+
 def default_bindings(home: Path, record: dict) -> dict:
     """The default agent's bindings that Workspace can route now."""
     if not configured(home):
         return {}
-    return {key: binding for key, binding in default_tool_bindings(record).items()
+    return {key: binding for key, binding in _default_scope_bindings(home, record).items()
             if binding and _usable(home, DEFAULT_SCOPE, key, binding)}
+
+
+def applied_default_external(home: Path) -> dict:
+    """The registered External MCP routes the default agent's last sync applied."""
+    return {key: binding for key, binding in _access(home, DEFAULT_SCOPE).get("bindings", {}).items()
+            if _external_id(binding)}
 
 
 def _usable(home: Path, scope: str, key: str, binding: dict) -> bool:
@@ -196,7 +219,13 @@ def record_external_selection(home: Path, campaign_id: str, app: str, binding: d
 
 def _external_upstream(home: Path, campaign_id: str, app: str, binding: dict) -> external_mcp.Entry | None:
     ident = _external_id(binding)
-    if not ident or not external_mcp.available(home) or _selections(home, campaign_id).get(app) != ident:
+    if not ident or not external_mcp.available(home):
+        return None
+    if campaign_id == DEFAULT_SCOPE:
+        # The owner-only registry is the default agent's approval; there is no per-endpoint selection.
+        if default_external_bindings(home).get(app) != binding:
+            return None
+    elif _selections(home, campaign_id).get(app) != ident:
         return None
     return external_mcp.entries(home).get(ident)
 
@@ -291,7 +320,7 @@ def _authorized(home: Path, campaign_id: str, app: str, key: str) -> tuple[dict,
         record = read_mapping(_member(_member(_member(workspace, "agents"), "default"), "config.yaml"))
         if record.get("id") != "default" or record.get("campaign_id") is not None:
             return None
-        binding = default_tool_bindings(record).get(app)
+        binding = _default_scope_bindings(home, record).get(app)
         if binding and _route_key_matches(home, campaign_id, key, app, binding) == "default":
             return binding, "default"
         return None

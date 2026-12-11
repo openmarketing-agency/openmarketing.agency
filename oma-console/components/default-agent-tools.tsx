@@ -1,4 +1,4 @@
-/** Connects installed local apps and registered External MCPs to the default agent. Campaigns don't inherit them. */
+/** Connects installed local apps to the default agent; registered External MCPs reach it automatically. Campaigns don't inherit them. */
 
 "use client";
 
@@ -90,12 +90,10 @@ export function DefaultAgentTools({ blocked, onBusy, onSettled }: {
             </li>;
           })}
         </ul>
-        {data.external.length > 0 ? <ul className="ds-list" aria-label="External MCPs">
-          {data.external.map((entry) => <li key={entry.id} className="ds-row">
-            <span><strong>{entry.name}</strong> · External MCP{entry.connected ? " · Connected" : ""}</span>
-            {button(entry.id, entry.connected, true)}
-          </li>)}
-        </ul> : <p className="ds-note">No External MCPs yet. <Link href="/external-mcps">Add one</Link> to connect it here.</p>}
+        <p className="ds-note">
+          Every <Link href="/external-mcps">External MCP</Link> you add is given to the default agent automatically, and
+          removed when you revoke it.
+        </p>
         <p className="ds-note">
           The agent can call every tool these apps and MCPs expose, with their accounts’ permissions. Direct writes, such as
           publishing a post or sending a newsletter, are not gated by OMA publication approval.

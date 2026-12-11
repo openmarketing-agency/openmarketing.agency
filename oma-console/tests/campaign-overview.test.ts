@@ -101,7 +101,7 @@ function render(publications: CampaignPublication[], missingTools: { id: string;
   tools?: CampaignToolsState, taskCounts?: CampaignKanbanStatus, running = false) {
   const panel = createElement(CampaignOverviewPanel, {
     campaignId: "launch", publications, missingTools, agents: { launch__publisher: "Pia" }, update: async () => ({}),
-    blockers, taskCounts, tasks: { answer: async () => ({}) },
+    blockers, taskCounts, tasks: { answer: async () => ({}), operate: async () => ({}) },
     chat, crew: ["Team lead", "Scout"], running,
   });
   return withRouter(tools ? createElement(CampaignToolsContext.Provider, { value: tools }, panel) : panel);
@@ -174,9 +174,10 @@ test("shows what needs the reviewer: missing tools, then one deck with the listi
   assert.match(drafts, /aria-selected="true"[^>]*><img src="\/design-system\/logos\/reddit\.svg"[^>]*\/><span>r\/selfhosted<\/span>/);
   assert.match(drafts, /<strong>Reply in r\/selfhosted<\/strong><span class="cmp-pager">[^]*?<span>1 of 3<\/span>/);
   // The reply is drawn as Reddit shows it: under the thread, in its community, from the account's handle.
-  assert.match(drafts, /aria-label="Preview on Reddit"[^]*<strong>r\/selfhosted<\/strong><span>· u\/kdelta<\/span>/);
-  assert.match(drafts, /<strong>u\/presentonai<\/strong> · your reply/);
-  assert.match(drafts, /<button[^>]*class="ds-cushion cmp-act" type="button"><svg[^]*?<\/svg>Edit<\/button>/, "Edit opens the draft in place");
+  assert.match(drafts, /aria-label="Preview on Reddit"[^]*<strong>r\/selfhosted<\/strong><br\/><span class="np-rd-author">kdelta<\/span>/);
+  assert.match(drafts, /<strong>presentonai<\/strong> · your reply/);
+  assert.match(drafts, /<a[^>]*class="ds-cushion cmp-act" href="\/campaigns\/launch\/drafts\/p-reddit"><svg[^]*?<\/svg>Edit<\/a>/,
+    "Edit opens the draft's own editor");
   assert.match(drafts, /<input type="hidden" name="operation" value="approve"\/><input type="hidden" name="revision" value="3"\/>/);
   assert.equal(drafts.match(/class="cmp-dlayer"/g)?.length, 2, "two more drafts stack under the card");
   assert.match(drafts, /href="\/campaigns\/launch\?view=activity"[^>]*>See all activity</);
@@ -333,7 +334,7 @@ test("says how long something has waited", () => {
 test("puts blocked tasks and stuck publications first in the deck, on red tabs, each answered on its own card", () => {
   const reason = "I need the brand's pricing page URL before I can write the comparison.";
   const blocker: CampaignBlocker = { board: "campaign-launch", id: "t_8f2a", title: "Write the comparison page", assignee: "launch__publisher",
-    reason, latest: "No edits were made yet. ".repeat(8).trim(),
+    reason, summary: reason, stopped: false, latest: "No edits were made yet. ".repeat(8).trim(),
     block: { event: 7, options: ["Use /pricing", "Skip the comparison"], at: Math.floor(Date.now() / 1000) - 3 * 3600 - 60 } };
   const password = publication({ id: "l-pw", platform: "indielineup", kind: "directory-listing", status: "failed",
     needsPassword: { message: "The saved password was refused." } });
@@ -364,6 +365,16 @@ test("puts blocked tasks and stuck publications first in the deck, on red tabs, 
   const older = { ...blocker, block: { event: 7, options: [] } };
   assert.match(render([], [], { items: [older], more: 0 }), /<strong>Pia<\/strong><span>blocked<\/span>[^]*?placeholder="Reply to Pia: answer, or say what to do instead"/,
     "an agent that doesn't say when the task stopped, and a task with no offered answers");
+
+  const crash = "pid 32586 exited with code 130 [owner admission settled interrupted]";
+  const stopped = render([], [], { more: 0, items: [{ ...blocker, reason: crash, summary: "The run failed twice in a row, so OMA paused the task.",
+    stopped: true, latest: undefined, technical: "Superseded by t_5ef3a6a8; recommend closing.", block: { event: 9, options: [], at: null } }] });
+  assert.match(stopped, /<strong>Pia<\/strong><span>paused by OMA<\/span>[^]*?<p class="cmp-bq-p">The run failed twice in a row, so OMA paused the task\.<\/p>/);
+  assert.match(stopped, /<button [^>]*type="button">Try again<\/button><button [^>]*type="button">Close task<\/button>/, "nobody asked a question: try again or close it");
+  assert.match(stopped, /placeholder="Or tell Pia what to change, then try again"/);
+  assert.match(stopped, /<pre>Task: t_8f2a\n[^<]*\n\nLast error:\npid 32586 exited with code 130 \[owner admission settled interrupted\]\n\nLatest comment:\nSuperseded by t_5ef3a6a8; recommend closing\.<\/pre>/,
+    "the exit and the raw comment stay in the technical details");
+  assert.doesNotMatch(stopped.replace(/<pre>[^]*?<\/pre>/g, ""), /exited with code|t_5ef3a6a8|cmp-bq-latest/, "no exit codes or task ids on the card itself");
 
   const crowded = render([blog, xReply, redditReply, reply("r1", "LocalLLaMA", "pending_approval"), reply("r2", "opensource", "pending_approval")], [],
     { items: [blocker], more: 0 });

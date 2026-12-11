@@ -49,6 +49,21 @@ After claiming, the publisher runs `hermes --run-module hermes_cli.oma_campaigns
 
 If the command fails because Composio isn't connected, finish with `error` and `next_step: revise` so the campaign gives the media a public https `url`.
 
+## What a reply answers
+
+A reply's `target` says what it answers, so the reviewer sees the reply where it will sit and the publisher makes the right call:
+
+| `target.type` | The reply | Also give |
+|---|---|---|
+| `post` | Comments on a post, video or story. On X, Threads and Bluesky every reply answers a post. | The post's `title` and `community` (such as r/selfhosted) where it has them |
+| `comment` | Answers one comment under a post | `parent`: the post the comment is under, with its `id`, `url`, `title` and author |
+| `message` | Answers a message in a Discord, Slack or Telegram channel, or a WhatsApp chat | `community`: the channel, such as #ai-tools |
+| `review` | Answers a review of the business | The review's words in `text` |
+
+Copy `id`, `url`, the author (`author_name`, `author_handle`), the words (`text`) and `posted_at` from what you read. Add `stats` (`score` for votes, points, likes or reactions, plus `comments`, `shares`, `views`) only as the platform showed them. When `type` is left out, OMA reads it from the platform's ID or link (a Reddit `t1_` ID or comment link, a YouTube `lc=` link, a Facebook `comment_id`, an Instagram `/c/` link, a LinkedIn comment URN); if it can't tell, the reply shows under a post.
+
+Give every draft a `rationale`: one or two plain sentences on why it says what it says, such as "Priya asked what other IT teams allow, so this answers with our reason first." List in `checks` up to six short phrases that are true of this draft, such as "Says we make it" or "No link". The reviewer sees both beside the draft. OMA drops `checks` when the reviewer changes the words.
+
 ## Threads and first replies
 
 A thread on X or Threads, or a post whose link belongs in the first reply, is one publication: put a line containing only `---` between the posts. OMA checks each post against the platform's limit. The publisher posts the first part, then each next part as a reply to the previous one, from the same account, and records the first post's URL. If a later part fails, it records what went out and retries only the rest; it never reposts a part that is live.

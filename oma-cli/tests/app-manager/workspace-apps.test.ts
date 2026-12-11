@@ -349,6 +349,19 @@ test('inventory reports observed health without exposing private manifest, setti
   expect((await inventory(ctx, async () => { throw Error('private Docker details'); })).apps.find((app) => app.app_id === 'wordpress')?.deployment?.state).toBe('unknown');
 });
 
+test('inventory opens an app on its custom domain instead of the generated localhost route', async () => {
+  const ctx = await manager();
+  const manifest = await loadManifest(ctx.p('catalog'), 'wordpress');
+  const route = manifest.routes[0].name;
+  await slot(ctx, 'wordpress', { deployment_id: randomUUID(), domains: { [route]: ['blog.example.com', 'www.example.com'] } });
+  const url = async () => (await inventory(ctx, async () => [])).apps.find((app) => app.app_id === 'wordpress')?.deployment?.url;
+  expect(await url()).toBe('http://blog.example.com:18080');
+  await ctx.saveConfig({ ...await ctx.config(), ingress: { ...(await ctx.config()).ingress, public_console_port: 80 } });
+  expect(await url()).toBe('http://blog.example.com');
+  await writeJson(ctx.p('system', 'traefik', 'console-host.json'), { external_https: true, trusted_peers: ['172.18.0.5'] });
+  expect(await url()).toBe('https://blog.example.com');
+});
+
 test('localhost ingress publishes on loopback and WordPress local mode requires an observed private binding', async () => {
   const ctx = await manager();
   const traefik = await loadManifest(ctx.p('catalog'), 'traefik');

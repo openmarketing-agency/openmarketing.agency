@@ -1,9 +1,9 @@
 # Build and release pins for OMA. Bundled components use the stack release tag.
-version: "0.2.4"
+version: "0.2.6"
 
 components:
   oma-cli:
-    version: "0.2.5" # Standalone CLI release; independent of the stack version above.
+    version: "0.2.6" # Standalone CLI release; independent of the stack version above.
   camofox:
     # Optional browser service; use the exact image digest rather than a mutable tag.
     image: ghcr.io/jo-inc/camofox-browser@sha256:49f8e02f9fb0e191b406845482745efc72f835db06789e3a34e77a6ff1497046

@@ -22,8 +22,16 @@ const noTooltips: Record<string, string> = {};
 import { observationDashboard } from "@/lib/observation-dashboard";
 import "./workspace-analytics.css";
 import { Cushion, objects } from "@/components/design-system";
+import { useAgo } from "@/components/native/parts";
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** "25 minutes ago", with the full date and time on hover; the full date until the browser knows its own clock. */
+function Ago({ at }: { at: string | number | Date }) {
+  const instant = new Date(at);
+  const ago = useAgo(instant.toISOString(), "long");
+  return <time dateTime={instant.toISOString()} title={dateTime.format(instant)} suppressHydrationWarning>{ago || dateTime.format(instant)}</time>;
+}
 async function requestAnalytics<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, { ...options, cache: "no-store" });
   if (response.redirected) throw new Error("Sign in again to use analytics.");
@@ -101,7 +109,7 @@ export function WorkspaceAnalytics({ id }: { id: string }) {
             <span ref={setMetaSlot} className="analytics-slot" />
             {report && (
               <span className="analytics-meta-item">
-                Layout generated <time dateTime={new Date(report.generatedAt).toISOString()}>{dateTime.format(report.generatedAt)}</time>
+                Layout generated <Ago at={report.generatedAt} />
               </span>
             )}
           </p>
@@ -261,7 +269,7 @@ function DashboardToolbar({ path, lastCollectedAt, slots }: { path: string; last
     <>
       {slots.meta && status?.last_successful_refresh_at && createPortal(
         <span className="analytics-meta-item">
-          Last refresh <time dateTime={status.last_successful_refresh_at}>{dateTime.format(new Date(status.last_successful_refresh_at))}</time>
+          Last refresh <Ago at={status.last_successful_refresh_at} />
         </span>,
         slots.meta,
       )}
@@ -273,7 +281,7 @@ function DashboardToolbar({ path, lastCollectedAt, slots }: { path: string; last
               {queueing ? "Refreshing data…" : status?.state === "queued" ? "Refresh queued"
                 : status?.state === "running" ? "Collecting analytics…" : status?.state === "unavailable" ? "Analyst unavailable"
                   : isLoading ? "Loading observations…" : lastCollectedAt
-                    ? <>Updated <time dateTime={lastCollectedAt}>{dateTime.format(new Date(lastCollectedAt))}</time></>
+                    ? <>Updated <Ago at={lastCollectedAt} /></>
                     : "Waiting for observations"}
             </span>
           </span>

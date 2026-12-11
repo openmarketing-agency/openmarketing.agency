@@ -62,7 +62,7 @@ const hostingStatus = z.object({
   transition: z.object({ state: z.enum(["applying", "pending", "live", "failed"]), message: z.string().max(512).optional() }).optional(),
 });
 const hostingChange = hostingStatus.extend({ mode: hostingInputMode, appDomains: z.array(z.string().max(253)), dnsRequired: z.boolean(), stopsOwnConnector: z.literal(true).optional() });
-const connectorChange = hostingChange.extend({ mode: z.literal("local"), managed: z.literal(false) });
+const connectorChange = hostingChange.extend({ mode: hostingMode.exclude(["tunnel", "managed-tunnel"]), managed: z.literal(false) });
 
 function withoutHostingDiagnostic<T extends z.infer<typeof hostingStatus>>(status: T): T {
   return status.transition ? { ...status, transition: { state: status.transition.state } } : status;
@@ -77,7 +77,7 @@ const hostingErrors: Record<number, string> = {
 const connectorErrors = {
   ...hostingErrors,
   409: "The host could not connect the Cloudflare connector. Check status before retrying.",
-  422: "Check the connector token and that Private only hosting is applied on the OMA host.",
+  422: "Check the connector token and that the current hosting is applied on the OMA host.",
 };
 // The host emits this fixed sentence only for its typed ownership preflight failure.
 const connectorOwnershipConflict = z.object({ error: z.literal("An existing Docker tunnel resource does not match this installation’s connector ownership. Nothing unowned was changed. Use private host recovery to review the old tunnel resources before retrying.") });

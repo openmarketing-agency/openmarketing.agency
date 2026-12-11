@@ -240,9 +240,9 @@ export async function prepareOwnConnector(oma: string, docker: DockerOptions, co
     if (changed) {
       const config = readOperatorConfig(oma);
       const settings = resolveNativeSettings(config);
-      if ((config.ingress?.mode ?? 'local') !== 'local' || !privateOwnSettings(settings) ||
+      if (config.ingress?.mode === 'tunnel' || !untunneledOwnSettings(settings) ||
         identity(await inspectConnector(local, current)) || identity(await inspectNamespace(local, current))) {
-        throw new Error('Tunnel ownership can change only in Private hosting with the own connector stopped.');
+        throw new Error('Tunnel ownership can change only while no tunnel is applied and the own connector is stopped.');
       }
     }
     if (current?.activation === 'staged' && !changed && current.peer && await inspectOrigin(local, current)) return current.peer;
@@ -412,19 +412,19 @@ function cloudConsoleOrigin(state: CloudState, settings: NativeSettings): URL | 
   throw new Error('Enrolled connector denied: applied Console origin, registration, platform lock, or peer settings changed.');
 }
 
-function privateOwnSettings(settings: NativeSettings) {
-  const url = consoleOrigin(settings.console.OMA_APP_URL);
-  const listeners = settings.ingress?.listeners;
-  return !settings.platformManaged && listeners?.tls === 'off' && listeners.bind_address === '127.0.0.1' &&
-    url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && !settings.ingress?.trustedPeers.length;
+/** Applied settings without a tunnel origin: Private only, Direct, External, or Public HTTP.
+ * The connect-first edge has no origin network, so it can run beside any of them. */
+function untunneledOwnSettings(settings: NativeSettings) {
+  return !settings.platformManaged && !!settings.ingress && !settings.ingress.tunnel;
 }
 
 function ownConsoleOrigin(state: OwnState, settings: NativeSettings): URL | undefined {
+  // Without a tunnel origin nothing is published; a listener that trusts the connector peer is still refused.
+  if (untunneledOwnSettings(settings) && !settings.ingress?.trustedPeers.includes(state.peer!)) return;
   const url = consoleOrigin(settings.console.OMA_APP_URL);
   const peers = settings.ingress?.trustedPeers ?? [];
   const listeners = settings.ingress?.listeners;
   if (!settings.platformManaged && listeners?.tls === 'off' && listeners.bind_address === '127.0.0.1') {
-    if (privateOwnSettings(settings)) return;
     if (settings.ingress?.tunnel && settings.console.OMA_APP_URL === state.consoleUrl && url.origin === state.consoleUrl && !url.port &&
       url.hostname.includes('.') && !isIP(url.hostname) && !url.hostname.endsWith('.localhost') &&
       listeners.http_port && listeners.http_port !== settings.ports.console && peers.length === 1 && peers[0] === state.peer &&
@@ -574,8 +574,8 @@ export async function connectOwnConnector(oma: string, docker: DockerOptions, to
   await locked(local, 'connect-own-connector', async () => {
     await assertUnclaimed(oma);
     const config = readOperatorConfig(oma);
-    if ((config.ingress?.mode ?? 'local') !== 'local' || !privateOwnSettings(resolveNativeSettings(config))) {
-      throw new Error('Apply Private only hosting before connecting a tunnel.');
+    if (config.ingress?.mode === 'tunnel' || !untunneledOwnSettings(resolveNativeSettings(config))) {
+      throw new Error('Switch away from the applied tunnel before connecting another.');
     }
     const current = readState(local);
     if (current && (current.mode !== 'own' || current.activation === 'active')) throw new Error('Refusing to replace an existing active connector.');
@@ -625,7 +625,7 @@ async function proveSocket(local: Installation, state: State, peerOwner: Identit
 
 /** Caller owns the connector lock and, for isolated origins, the catalog lock. */
 async function startLocked(local: Installation, state: State, settings: NativeSettings, signal?: AbortSignal, wait = false) {
-  if (state.mode === 'own' && state.connectFirst && privateOwnSettings(settings) &&
+  if (state.mode === 'own' && state.connectFirst && untunneledOwnSettings(settings) &&
       (state.activation === 'connected' || state.activation === 'active')) {
     if (state.consoleUrl) {
       await removeOwned(local, state);

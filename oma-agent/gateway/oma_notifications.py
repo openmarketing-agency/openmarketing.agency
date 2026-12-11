@@ -14,8 +14,6 @@ import sqlite3
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from yaml import YAMLError
-
 from agent.runtime_scope import bind_profile_scope
 from agent.secret_scope import load_env_file
 from gateway.config import Platform
@@ -29,6 +27,8 @@ from hermes_cli.managed_scope import load_managed_config, load_managed_env
 from hermes_cli.oma_workspace.channel_actions import ChannelActions
 from hermes_cli.oma_workspace.channels import CONNECTION_FIELDS, USER_IDS, _enabled_override
 from hermes_cli.oma_workspace.paths import managed_path
+# The managed config is read by ruamel (hermes_yaml), so its parse error is ruamel's, not PyYAML's.
+from hermes_yaml import YAMLError
 from utils import atomic_json_write
 
 if TYPE_CHECKING:
