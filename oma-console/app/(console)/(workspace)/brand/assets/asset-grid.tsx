@@ -15,6 +15,10 @@ export type AssetShow = "logos" | "colours" | "images" | "fonts" | "files";
 export type BrandAssetItem = {
   key: string; show: AssetShow; badge: string; name: string; meta: string;
   url?: string; kind?: "image" | "font"; download?: string;
+  /** "cover" fills the preview; "top" fills it from the top, for page screenshots. Logos and icons fit inside. */
+  fit?: "cover" | "top";
+  /** A white logo, shown on a dark preview. */
+  dark?: true;
   swatches?: { name: string; hex: string }[];
 };
 
@@ -69,9 +73,9 @@ export function BrandAssetGrid({ items, made }: { items: BrandAssetItem[]; made:
         <ul className="bp-ag">
           {shown.map((item) => (
             <li key={item.key} className="bp-as">
-              <div className="bp-pv">
+              <div className="bp-pv" data-fit={item.fit} data-dark={item.dark}>
                 {item.swatches ? (
-                  <div className="bp-sw">
+                  <div className="bp-sw" data-many={item.swatches.length > 6 || undefined}>
                     {item.swatches.map(({ name, hex }) => (
                       <span key={name + hex} style={{ background: hex }} title={`${name} ${hex}`}>
                         <span className="sr-only">{name} {hex}</span>

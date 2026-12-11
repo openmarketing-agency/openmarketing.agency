@@ -13,11 +13,11 @@ import "../brand.css";
 
 export const metadata = { title: "Brand assets" };
 
-/** Each saved category, the filter it shows under, and the word on its card. */
+/** Each saved category, the filter it shows under, the word on its card, and how its preview fills the card. */
 const categories = [
-  ["logos", "logos", "Logo"], ["icons", "logos", "Icon"],
-  ["images", "images", "Image"], ["illustrations", "images", "Illustration"], ["backgrounds", "images", "Background"],
-  ["screenshots", "images", "Screenshot"], ["fonts", "fonts", "Font"],
+  ["logos", "logos", "Logo", undefined], ["icons", "logos", "Icon", undefined],
+  ["images", "images", "Image", "cover"], ["illustrations", "images", "Illustration", undefined],
+  ["backgrounds", "images", "Background", "cover"], ["screenshots", "images", "Screenshot", "top"], ["fonts", "fonts", "Font", undefined],
 ] as const;
 const imageTypes = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
@@ -25,6 +25,14 @@ const imageTypes = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"
 function fileType(name: string) {
   return /\.([a-z0-9]{1,8})$/i.exec(name)?.[1].toUpperCase() ?? "File";
 }
+
+/** "screens/about-desktop.png" reads "About desktop". */
+function fileLabel(path: string) {
+  return assetLabel((path.split("/").at(-1) ?? path).replace(/\.[a-z0-9]{1,8}$/i, ""));
+}
+
+/** A white or reversed logo is drawn for a dark background, so its preview gets one. */
+const forDark = /\bwhite\b|\breversed?\b|\binverse\b|\bknockout\b/i;
 
 export default function BrandAssetsPage() {
   return <Suspense fallback={<Loading label="Loading the brand’s assets…" />}><Assets /></Suspense>;
@@ -42,11 +50,12 @@ async function Assets() {
     meta: palette.length === 1 ? "1 colour" : `${palette.length} colours`,
     swatches: palette.map(([name, hex]) => ({ name: assetLabel(name), hex })),
   });
-  for (const [category, show, badge] of categories) {
+  for (const [category, show, badge, fit] of categories) {
     for (const card of brandAssetCards(brand, category)) {
+      const name = card.label ? assetLabel(card.label) : fileLabel(card.file);
       items.push({
-        key: category + card.key, show, badge, name: card.label ? assetLabel(card.label) : card.file.split("/").at(-1) ?? card.file,
-        meta: fileType(card.file), url: card.url, kind: card.kind, download: card.download,
+        key: category + card.key, show, badge, name, meta: fileType(card.file), url: card.url, kind: card.kind,
+        download: card.download, fit, dark: show === "logos" && forDark.test(card.label || card.file) || undefined,
       });
     }
   }

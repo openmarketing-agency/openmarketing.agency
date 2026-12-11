@@ -267,9 +267,12 @@ a.bp-chip:hover { background: #eaeef0; }
 
 .bp-ag { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
 .bp-as { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border-radius: 18px; background: #fff; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.08); }
-.bp-pv { position: relative; height: 150px; background: #f5f7f8; }
+.bp-pv { position: relative; height: 150px; overflow: hidden; background: #f5f7f8; }
+.bp-pv[data-dark] { background: var(--ds-ink); }
 .bp-pv .record-asset-preview { position: relative; display: grid; place-items: center; height: 100%; overflow: hidden; color: var(--ds-muted); font-size: 13px; font-weight: 600; text-align: center; }
 .bp-pv .record-asset-image img { padding: 14px; object-fit: contain; }
+.bp-pv[data-fit] .record-asset-image img { padding: 0; object-fit: cover; }
+.bp-pv[data-fit="top"] .record-asset-image img { object-position: top; }
 .bp-pv :is(.record-asset-unavailable, .record-font-preview) { align-content: center; gap: 6px; padding: 12px; }
 .bp-pv .record-font-preview strong { color: var(--ds-ink); font-size: 34px; font-weight: 700; }
 .bp-kind {
@@ -287,6 +290,8 @@ a.bp-chip:hover { background: #eaeef0; }
 }
 .bp-sw { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 8px; height: 100%; box-sizing: border-box; padding: 34px 16px 16px; }
 .bp-sw > span { width: 44px; height: 44px; border-radius: 12px; box-shadow: inset 0 0 0 1px rgba(10, 37, 48, 0.1); }
+.bp-sw[data-many] { gap: 6px; padding-inline: 12px; }
+.bp-sw[data-many] > span { width: 30px; height: 30px; border-radius: 9px; }
 .bp-mt { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 14px; }
 .bp-mt > span { flex: 1; min-width: 0; }
 .bp-mt b { display: block; overflow: hidden; font-size: 14px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }

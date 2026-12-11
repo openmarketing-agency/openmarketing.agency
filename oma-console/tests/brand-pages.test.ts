@@ -34,7 +34,11 @@ const brand = {
   id: "fernway", name: "Fernway", description: "Coffee for home brewers.", revision: "a".repeat(64),
   knowledge, knowledgeRevision: "b".repeat(64), logos: {}, assets: {},
   palette: { fern: "#2F5D50", cream: "#F4EBDD", bad: "green" },
-  assetFiles: [{ id: "c".repeat(32), category: "logos", mediaType: "image/svg+xml", label: "fernway-mark", file: "logos/mark.svg", sourceUrl: "" }],
+  assetFiles: [
+    { id: "c".repeat(32), category: "logos", mediaType: "image/svg+xml", label: "fernway-mark", file: "logos/mark.svg", sourceUrl: "" },
+    { id: "9".repeat(32), category: "logos", mediaType: "image/png", label: "mark-white", file: "logos/mark-white.png", sourceUrl: "" },
+    { id: "f".repeat(32), category: "screenshots", mediaType: "image/png", label: "", file: "screens/about-desktop.png", sourceUrl: "" },
+  ],
   channels: [
     { label: "Website", status: "verified", url: "https://www.fernway.example/" },
     { label: "Blog", status: "not_found", url: "https://fernway.example/blog" },
@@ -179,9 +183,13 @@ test("Brand · Playbook shows each strategy section and what each campaign asks 
 test("Brand · Assets shows the colours, the saved files and the owner's uploads, each with a download", async (t) => {
   const html = text(await renderBrandRoute(t, "../app/(console)/(workspace)/brand/assets/page", workspace, "/brand/assets"));
   const filters = [...(html.match(/<div class="bp-seg"[^>]*>(.*?)<\/div>/s)?.[1] ?? "").matchAll(/>([^<]+)<\/button>/g)].map(([, label]) => label);
-  assert.deepEqual(filters, ["All", "Logos", "Colours", "Your files"]);
+  assert.deepEqual(filters, ["All", "Logos", "Colours", "Images", "Your files"]);
   assert.ok(html.includes(`title="Fern #2F5D50"`) && !html.includes("green"), "only real colours");
   assert.ok(html.includes(`aria-label="Download Fernway mark"`));
+  const card = (name: string) => html.match(new RegExp(`<li class="bp-as"><div class="bp-pv"([^>]*)>(?:(?!</li>).)*<b title="${name}">`, "s"))?.[1];
+  assert.equal(card("Fernway mark"), "", "a logo fits inside its preview");
+  assert.equal(card("Mark white"), ` data-dark="true"`, "a white logo gets a dark preview");
+  assert.equal(card("About desktop"), ` data-fit="top"`, "a page screenshot fills its preview from the top");
   assert.ok(html.includes(`href="/api/uploads/${"e".repeat(32)}?download=1"`));
   assert.match(html, /<small>PNG · 2(\.0)? KB<\/small>/);
   assert.match(html, /href="\/previews"[^>]*>.*Made by your agents.*3 pages, images and videos/s);
