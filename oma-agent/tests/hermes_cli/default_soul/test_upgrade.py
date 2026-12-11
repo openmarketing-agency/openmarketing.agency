@@ -1,16 +1,24 @@
 """Upgrade the shipped OMA persona without replacing user customizations."""
 
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
+from hermes_cli._startup_fast import project_root_str
 from hermes_cli.config import ensure_hermes_home
-from hermes_cli.default_soul import is_legacy_template_soul, starter_soul
+from hermes_cli.default_soul import _normalize_soul, is_legacy_template_soul, starter_soul
 
 
+# Every persona OMA shipped before the current one, oldest first. A stock copy of any of them upgrades.
+SHIPPED = ("before-paused-create", "before-generated-assets", "before-public-files", "before-marketing-voice",
+           "before-status-layout", "before-plain-words")
+
+
+@pytest.mark.parametrize("shipped", SHIPPED)
 @pytest.mark.parametrize("customized", [False, True])
-def test_upgrades_only_stock_oma_persona(tmp_path, monkeypatch, customized):
-    fixture = Path(__file__).parents[1] / "fixtures" / "oma-default-soul-before-paused-create.md"
+def test_upgrades_only_stock_oma_persona(tmp_path, monkeypatch, customized, shipped):
+    fixture = Path(__file__).parents[1] / "fixtures" / f"oma-default-soul-{shipped}.md"
     existing = fixture.read_text(encoding="utf-8")
     if customized:
         existing += "\nUse British spelling.\n"
@@ -33,3 +41,14 @@ def test_upgrades_previous_stock_oma_profile_opening(tmp_path, monkeypatch):
     assert (tmp_path / "SOUL.md").read_text(encoding="utf-8").startswith(
         "You are OMA Agent, built by Open Marketing Agency.",
     )
+
+
+# The persona this build ships. An edit to SOUL.md changes it: add the old text as a fixture in SHIPPED and its
+# fingerprint to _PREVIOUS_OMA_SOUL_SHA256 first, or every stock install keeps the old persona for good.
+CURRENT = "aebb551d9f31cc30056acb1acb20293d43d2edc03af714da7169b129fd95882a"
+
+
+def test_a_persona_edit_keeps_installs_upgrading():
+    shipped = (Path(project_root_str()) / "SOUL.md").read_text(encoding="utf-8-sig")
+    assert sha256(_normalize_soul(shipped).encode("utf-8")).hexdigest() == CURRENT, (
+        "SOUL.md changed: keep its previous text upgradable (fixture + fingerprint), then update CURRENT")

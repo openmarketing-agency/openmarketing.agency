@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 
 import { AgentChatError, agentStatus, answerAgentPrompt, getAgentActivityCounts, getAgentRun, getAgentRunProgress, startAgentRun, steerAgentRun, streamAgentRunActivity } from "../lib/server/agent-chat";
+import { chatInstructions } from "../lib/server/chat-instructions";
 
 const key = "fixture-agent-key";
 const account = "fixture-owner";
@@ -50,7 +51,10 @@ test("starts and polls a scoped run, submits its clarification, and redacts the 
     if (url.endsWith("/runs")) {
       assert.equal(headers.get("idempotency-key"), message.turnId);
       assert.equal(headers.get("x-oma-console-run"), "1");
-      assert.deepEqual(JSON.parse(String(options.body)), { session_id: message.sessionId, input: message.message });
+      // Each chat turn carries the Console's reading rules; the agent adds them to its prompt.
+      assert.deepEqual(JSON.parse(String(options.body)), {
+        session_id: message.sessionId, input: message.message, instructions: chatInstructions,
+      });
       return Response.json({ run_id: runId }, { status: 202 });
     }
     assert.equal(headers.get("x-oma-console-run"), null);
@@ -166,7 +170,7 @@ test("appends the saved campaign ID to every turn sent to the default profile", 
     const turn = [message, followUp][index];
     assert.equal(new Headers(options.headers).get("idempotency-key"), turn.turnId);
     assert.deepEqual(JSON.parse(String(options.body)), {
-      session_id: turn.sessionId, input: turn.message + "\n\nCampaign ID: " + campaignId,
+      session_id: turn.sessionId, input: turn.message + "\n\nCampaign ID: " + campaignId, instructions: chatInstructions,
     });
   });
   await assert.rejects(startAgentRun(account, { ...message, campaignId: "missing" }),
