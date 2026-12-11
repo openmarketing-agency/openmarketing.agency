@@ -53,7 +53,7 @@ from .model_catalog import MODEL_KEY
 from .monitoring_plan import plan_in_background, read_campaign_plan
 from .onboarding import (
     confirm_onboarding, onboarding_activity, onboarding_post_media, onboarding_posts, onboarding_progress,
-    onboarding_search, request_plan_changes, start_onboarding,
+    onboarding_search, request_plan_changes, start_onboarding, steer_plan_revision,
 )
 from .paths import MAX_FILE_SIZE, managed_path, open_directory, read_file, replace_file
 from .process import run_campaign_command
@@ -2886,6 +2886,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             "/workspace/onboarding/start": self.post_onboarding,
             "/workspace/onboarding/confirm": self.post_onboarding,
             "/workspace/onboarding/changes": self.post_onboarding,
+            "/workspace/onboarding/steer": self.post_onboarding,
             "/workspace/channels/whatsapp": self.post_whatsapp_link,
             "/workspace/apps/wordpress/brand": self.post_wordpress_brand,
         }.get(self.path)
@@ -3021,6 +3022,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 if not isinstance(text, str) or set(request) != {"text"}:
                     raise WorkspaceError(422, "Describe the changes you want to the plan.")
                 result = request_plan_changes(home, "the console user", text)
+            elif self.path.endswith("/steer"):
+                text = mapping(request).get("text")
+                if not isinstance(text, str) or set(request) != {"text"}:
+                    raise WorkspaceError(422, "Describe how the revision should change.")
+                result = steer_plan_revision("the console user", text)
             else:
                 if (not isinstance(request, dict) or request.keys() - {"startCampaigns"}
                         or request.get("startCampaigns", False) is not False):

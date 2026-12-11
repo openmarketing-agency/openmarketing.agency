@@ -188,6 +188,33 @@ def request_plan_changes(home: Path, author: str, text: str) -> dict:
         request.unlink(missing_ok=True)
 
 
+def steer_plan_revision(author: str, text: str) -> dict:
+    """Add the user's guidance to the open plan revision card. Its running worker steers it in at the next
+    tool boundary; a revision still waiting reads it with the card's other comments when it starts."""
+    text = text.strip() if isinstance(text, str) else ""
+    if not text:
+        raise WorkspaceError(400, "Describe how the revision should change.")
+    if len(text) > REQUEST_LIMIT:
+        raise WorkspaceError(400, f"Keep plan changes under {REQUEST_LIMIT} characters.")
+    exists, _ = _cards()
+    idle = WorkspaceError(409, "No plan revision is running. Send it as a new change.")
+    if not exists:
+        raise idle
+    try:
+        with connect_closing(board=BOARD) as conn:
+            open_revisions = [
+                (int(key[1].rsplit("-", 1)[1]), task.id) for task in kanban_db.list_tasks(conn)
+                if task.created_by == BOARD and task.status not in ("done", "archived")
+                and (key := KEY.fullmatch(task.idempotency_key or "")) and REVISION.fullmatch(key[1])]
+            if not open_revisions:
+                raise idle
+            kanban_db.add_comment(conn, max(open_revisions)[1], _text(author, 128) or "someone", text,
+                                  user_summary="Guidance for the plan revision")
+    except (OSError, sqlite3.Error):
+        raise WorkspaceError(503, "Could not update the onboarding board.") from None
+    return {"steered": True}
+
+
 def confirm_onboarding(home: Path) -> dict:
     _plan_cards(home)
     # An older copy of board.py must not interpret confirmation as permission to start.
