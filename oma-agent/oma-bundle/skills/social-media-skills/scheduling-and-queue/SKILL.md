@@ -51,7 +51,7 @@ refuses what a platform would. Fix the post, don't argue with the check. See
 ## Step 3 — Choose the go-live time
 
 Every save needs `scheduled_at`: an ISO-8601 time with an explicit offset. Read what is already
-booked with `hermes --run-module hermes_cli.oma_campaigns.publications calendar --days 14` and space
+booked with `hermes --run-module hermes_cli.oma_campaigns.publications calendar --days N` and space
 posts on the same account. Use the plan's time, or a good time for the platform and audience in the
 brand's time zone; say a suggested time is not personalized. Replies and urgent items use now.
 

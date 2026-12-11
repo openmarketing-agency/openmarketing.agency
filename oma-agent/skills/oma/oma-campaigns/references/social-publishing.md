@@ -16,7 +16,7 @@ Plans, jobs and personas name the platform ("the connected Instagram account") o
 
 Every `publications save` needs `scheduled_at`, including unrouted drafts and updates with `--id`/`--revision`. It is the exact go-live time as an ISO-8601 timestamp with an explicit offset, for example `2035-01-01T09:30:00+05:45`. OMA refuses a save without it, or with a time more than 15 minutes in the past.
 
-- **Orchestrator:** State the exact go-live time on every task that produces a publication. Take it from the plan, or choose a good time for the platform and audience in the brand's time zone. Before you choose, read the times already taken with `hermes --run-module hermes_cli.oma_campaigns.publications calendar [--days N]` (default 14, at most 62) and space out posts on the same account. For a reply or anything urgent, say to post as soon as approved.
+- **Orchestrator:** State the exact go-live time on every task that produces a publication. Take it from the plan, or choose a good time for the platform and audience in the brand's time zone. Before you choose, read the times already taken with `hermes --run-module hermes_cli.oma_campaigns.publications calendar --days N` (at most 62) and space out posts on the same account. For a reply or anything urgent, say to post as soon as approved.
 - **Writer:** Save the time on the task. If the task has none, choose one the same way and note it on the task. For a reply or anything urgent, use the current time.
 - **Update:** Keep the `scheduled_at` that `publications show <id>` returns unless the task moves it. A reviewer may have changed it in the Console Calendar.
 

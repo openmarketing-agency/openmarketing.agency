@@ -406,6 +406,11 @@ def sync_campaign(home: Path, campaign_id: str, *, env: dict[str, str] | None = 
             if packed != config[CONNECTIONS] or not routing_applied(config):
                 applied = {**config, CONNECTIONS: packed}
                 atomic_config_replace(campaign_path, {**applied, APPLIED: route_digest(applied)})
+        # A connected, changed or removed tool changes which activity watchers the orchestrator needs.
+        from hermes_cli.oma_campaigns.watchers_cron import start_watchers
+
+        synced = read_mapping(campaign_path)
+        start_watchers(home, campaign_id, synced, resumed=synced.get("lifecycle_state") == "resumed")
         agents = config["agents"]
         message = f"updated {len(updates)} profile(s)" if updates else "no agent changes"
         print(f"OMA sync: {message}", file=sys.stderr)

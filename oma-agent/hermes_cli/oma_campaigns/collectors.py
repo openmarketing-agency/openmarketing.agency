@@ -48,10 +48,10 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def check_code(code: str) -> None:
+def check_code(code: str, entry: str = "collect") -> None:
     """Refuse code that could reach past ctx.tool: unlisted imports, file or eval builtins, private attributes."""
     if not isinstance(code, str) or not code.strip() or len(code) > MAX_CODE:
-        raise CollectorError(f"A collector is 1 to {MAX_CODE} characters of Python.")
+        raise CollectorError(f"The code is 1 to {MAX_CODE} characters of Python.")
     try:
         tree = ast.parse(code)
     except SyntaxError as error:
@@ -63,13 +63,14 @@ def check_code(code: str) -> None:
             if name not in ALLOWED_IMPORTS:
                 raise CollectorError(f"Import `{name}` isn't allowed; use {', '.join(sorted(ALLOWED_IMPORTS))}.")
         if isinstance(node, ast.Name) and node.id in BLOCKED_NAMES:
-            raise CollectorError(f"`{node.id}` isn't allowed in a collector.")
+            raise CollectorError(f"`{node.id}` isn't allowed here.")
         if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
-            raise CollectorError("Private attributes (starting with _) aren't allowed in a collector.")
+            raise CollectorError("Private attributes (starting with _) aren't allowed.")
         if isinstance(node, (ast.Global, ast.Nonlocal)):
-            raise CollectorError("`global` and `nonlocal` aren't allowed in a collector.")
-    if not any(isinstance(node, ast.FunctionDef) and node.name == "collect" for node in tree.body):
-        raise CollectorError("Define `def collect(ctx):` returning a list of observation rows.")
+            raise CollectorError("`global` and `nonlocal` aren't allowed.")
+    if not any(isinstance(node, ast.FunctionDef) and node.name == entry for node in tree.body):
+        raise CollectorError(f"Define `def {entry}(ctx):`" + (
+            " returning a list of observation rows." if entry == "collect" else "."))
 
 
 def _measure(home: Path, campaign_id: str, measure_id: str) -> dict:
