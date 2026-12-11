@@ -1492,9 +1492,14 @@ async def _respond_authority_run(self, run_id, body, *, kind, _api_server):
     from gateway.platforms.api_server_authority_runs import respond_run, store_error_response
     try:
         result = await respond_run(self, run_id, body, kind=kind)
-        return web.json_response({'run_id': run_id, **result})
     except AuthorityRefusal as exc:
         return store_error_response(_api_server._openai_error, exc)
+    if result.get('status') == 'resolved':
+        # Chats that got this prompt as an OMA alert show the answer in place of its buttons.
+        from gateway.oma_alert_actions import close_answered_prompt
+        close_answered_prompt(run_id, body['request_id'], body['execution_generation'], kind,
+                              body['choice' if kind == 'approval' else 'answer'])
+    return web.json_response({'run_id': run_id, **result})
 
 
 async def _handle_run_clarify(self, request, *, _api_server):

@@ -362,7 +362,8 @@ async def test_alert_chat_answers_console_prompts_fixes_incidents_and_confirms_o
     assert respond.await_args.kwargs == {"kind": "clarify"}
     respond.side_effect = AuthorityRefusal("approval_not_pending")
     late = await act("telegram", group, "Ana", "deny", tool_code)
-    assert not late.ok and late.final and "already answered" in late.message
+    # The approval closed when it was answered: a late answer gets how it was answered.
+    assert not late.ok and late.final and late.message == "✅ Approved once."
     assert "approve" in await intercept(chat_event("maybe", reply_to=sent[group + "🔔 An OMA Console action needs approval"]))
 
     # An incident reply retries the blocked work, not authorizes a disruptive restart.
@@ -679,12 +680,13 @@ async def test_automatic_personal_alerts_accept_approval_comments_and_console_an
         "request_id": "prompt-1", "execution_generation": 1, "answer": "/campaign/assets",
     }
     pending.pop(0)
-    assert "already been answered" in await intercept(incoming("Commuters", "console_input"))
+    # A late answer gets how the question was answered, and is not sent again.
+    assert await intercept(incoming("Commuters", "console_input")) == "✅ Answered: /campaign/assets"
     assert respond.await_count == 1
     assert "Approved once" in await intercept(incoming("approve", "tool_approval"))
     assert respond.await_args.args[2] == {"request_id": "prompt-2", "execution_generation": 1, "choice": "once"}
-    assert "Denied" in await intercept(incoming("deny", "tool_approval"))
-    assert respond.await_args.args[2] == {"request_id": "prompt-2", "execution_generation": 1, "choice": "deny"}
+    assert await intercept(incoming("deny", "tool_approval")) == "✅ Approved once."
+    assert respond.await_count == 2
 
     if slack:
         # A manual destination in the same DM still accepts replies to its own alert.
@@ -1129,3 +1131,126 @@ def test_malformed_managed_config_turns_alerts_off_instead_of_stopping_delivery(
     (managed / "config.yaml").write_text("gateway: [unclosed\n", encoding="utf-8")
     monkeypatch.setenv("HERMES_MANAGED_DIR", str(managed))
     assert OmaNotifications(home).settings().enabled is False
+
+
+def _console_alert_runner(**telegram):
+    ids = iter(range(1, 100))
+    send = AsyncMock(side_effect=lambda *a, **kw: SendResult(success=True, message_id=f"m{next(ids)}"))
+    runner = SimpleNamespace(
+        config=GatewayConfig(platforms={Platform.TELEGRAM: PlatformConfig(enabled=True)}),
+        adapters={Platform.TELEGRAM: SimpleNamespace(send=send, **telegram), Platform.API_SERVER: SimpleNamespace()},
+        _thread_metadata_for_target=lambda platform, chat, thread, **kw: {"thread_id": thread} if thread else None,
+    )
+    return runner, send
+
+
+@pytest.mark.asyncio
+async def test_an_answered_console_prompt_closes_its_alert_in_every_chat(workspace, monkeypatch):
+    from gateway import oma_alert_actions
+    from gateway.oma_alert_actions import _code, comment_prompt, console_prompt_answered
+    from gateway.platforms import api_server_authority_runs
+    from persistence import AuthorityRefusal
+
+    home, _, _ = workspace
+    _attention_sources(home, monkeypatch, CONSOLE_PROMPTS)
+    configure(home)
+    close = AsyncMock()
+    runner, send = _console_alert_runner(close_oma_alert=close)
+    await OmaNotifications(home).tick(runner)
+    oma_alert_actions.bind_runner(runner)
+    sent = {call.args[0] + call.args[1].split("\n")[0]: f"m{index}" for index, call in enumerate(send.await_args_list, 1)}
+    group, question, request = "-100123456789", "💬 An OMA Console chat needs your input", "🔔 An OMA Console action needs approval"
+
+    # Answered in the Console: each chat's copy shows the answer in place of its buttons, once.
+    await console_prompt_answered("run-1", "prompt-1", 1, "clarify", "Nurses")
+    assert sorted(call.args[:2] for call in close.await_args_list) == sorted(
+        [(USER, sent[USER + question]), (group, sent[group + question])])
+    text, outcome = close.await_args.args[2:]
+    assert text.startswith(question) and "Which audience should the post target?" in text
+    assert "Reply to this message" not in text and outcome == "✅ Answered: Nurses"
+    await console_prompt_answered("run-1", "prompt-1", 1, "clarify", "Commuters")
+    assert close.await_count == 2
+
+    # A late reply or tap gets how it was answered, and nothing more reaches the Console.
+    respond = AsyncMock(return_value={"status": "resolved"})
+    monkeypatch.setattr(api_server_authority_runs, "respond_run", respond)
+    assert await intercept(chat_event("1", reply_to=sent[group + question])) == "✅ Answered: Nurses"
+    tapped = await comment_prompt("telegram", group, _code("console_input", ("run-1", "prompt-1", 1)), thread_id="22")
+    assert not tapped.ok and tapped.final and tapped.message == "✅ Answered: Nurses"
+    respond.assert_not_awaited()
+
+    # A request that ended without an answer says so plainly; an approval shows its choice.
+    respond.side_effect = AuthorityRefusal("approval_not_pending")
+    assert await intercept(chat_event("deny", reply_to=sent[group + request])) == (
+        "This request is closed. Open OMA to see its chat.")
+    await console_prompt_answered("run-2", "prompt-2", 1, "approval", "session")
+    assert close.await_args.args[3] == "✅ Approved for this chat."
+
+
+@pytest.mark.asyncio
+async def test_alerts_and_their_answers_reach_the_private_chat_history(workspace, monkeypatch):
+    import time
+
+    from gateway import oma_alert_actions, oma_chat_notes
+    from gateway.oma_alert_actions import note_tap
+    from gateway.platforms import api_server_authority_runs
+    from gateway.run import GatewayRunner
+
+    home, _, _ = workspace
+    _attention_sources(home, monkeypatch, CONSOLE_PROMPTS)
+    configure(home)
+    runner, send = _console_alert_runner()
+    await OmaNotifications(home).tick(runner)
+    oma_alert_actions.bind_runner(runner)
+    monkeypatch.setattr(api_server_authority_runs, "respond_run", AsyncMock(return_value={"status": "resolved"}))
+    private = [(index, call.args[1]) for index, call in enumerate(send.await_args_list, 1) if call.args[0] == USER]
+    question = next(index for index, text in private if text.startswith("💬"))
+
+    # The private chat answers the question; the inbound path keeps the reply and its answer.
+    gateway = object.__new__(GatewayRunner)
+    gateway.config = GatewayConfig(multiplex_profiles=False)
+    reply = event_for(gateway, home, "2")
+    reply.reply_to_message_id = f"m{question}"
+    received = time.time()
+    answer = await intercept(reply)
+    assert answer == f"💬 Answer sent by {USER} (telegram)."
+    said = '[Replying to your previous message: "Which audience should the post target?"]\n\n2'
+    await oma_chat_notes.note_exchange(reply.source, said, answer, at=received)
+
+    # The next turn writes it all into the chat's session, in the order the person saw it.
+    store = SimpleNamespace(append_to_transcript=AsyncMock())
+    await oma_chat_notes.write(SimpleNamespace(async_session_store=store), reply.source, "session-1")
+    calls = store.append_to_transcript.await_args_list
+    assert {call.args[0] for call in calls} == {"session-1"}
+    rows = [(call.args[1]["role"], call.args[1]["content"]) for call in calls]
+    assert len(rows) == len(private) + 3
+    for (role, content), (_, sent_text) in zip(rows, private):
+        assert role == "assistant" and sent_text.startswith(content)  # the alert, without its reply hint
+    assert rows[len(private):] == [("user", said), ("assistant", "✅ Answered: Nurses"), ("assistant", answer)]
+
+    # Written once; a group chat's alerts never enter a private history.
+    store.append_to_transcript.reset_mock()
+    await oma_chat_notes.write(SimpleNamespace(async_session_store=store), reply.source, "session-1")
+    store.append_to_transcript.assert_not_awaited()
+    assert oma_chat_notes.take(home, "telegram", "-100123456789") == []
+
+    # A button tap in the private chat is kept with what it did.
+    await note_tap("telegram", USER, "allow", "✅ Approved once by Ana (telegram).", at=time.time())
+    assert [(note["role"], note["content"]) for note in oma_chat_notes.take(home, "telegram", USER)] == [
+        ("user", '[Tapped "Approve once" on the alert above]'), ("assistant", "✅ Approved once by Ana (telegram).")]
+
+
+def test_chat_notes_keep_the_newest_messages_of_the_last_week(workspace):
+    import time
+
+    from gateway import oma_chat_notes
+
+    home, _, _ = workspace
+    now = time.time()
+    oma_chat_notes.add(home, "telegram", USER, "assistant", "a week old", at=now - 8 * 24 * 3600)
+    for index in range(45):
+        oma_chat_notes.add(home, "telegram", USER, "assistant", f"alert {index}", at=now - 45 + index)
+    oma_chat_notes.add(home, "telegram", USER, "system", "not a chat message")
+    notes = oma_chat_notes.take(home, "telegram", USER)
+    assert [note["content"] for note in notes] == [f"alert {index}" for index in range(5, 45)]
+    assert oma_chat_notes.take(home, "telegram", USER) == []

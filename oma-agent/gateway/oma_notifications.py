@@ -20,6 +20,7 @@ from gateway.config import Platform
 from gateway.config_loader import load_legacy_gateway_json
 from gateway.delivery import looks_like_telegram_private_chat_id, resolve_delivery_transport
 from gateway.oma_alert_actions import PERSONAL_ALERT_KINDS, PERSONAL_ALERT_PLATFORMS, bind_runner, build_alert, remember_alert
+from gateway.oma_chat_notes import add as add_chat_note
 from gateway.session_identity import identity_of
 from hermes_cli.oma_workspace.links import valid_console_url as _console_url
 from hermes_cli.config import FailedConfigRead, cfg_get, read_raw_config_readonly
@@ -114,6 +115,11 @@ class Destination:
         # A Telegram DM is addressed by the recipient's own user ID.
         return (self.platform == "telegram" and self.allow_actions and not self.scope_id
                 and self.chat_id == self.user_id and looks_like_telegram_private_chat_id(self.chat_id))
+
+    @property
+    def direct_chat(self) -> bool:
+        """A private chat with one person, so the alerts it gets belong in that chat's history."""
+        return self.automatic or (self.platform == "telegram" and looks_like_telegram_private_chat_id(self.chat_id))
 
     @property
     def actionable(self) -> bool:
@@ -347,6 +353,9 @@ class OmaNotifications:
                 sent_id = await self._send_alert(runner, target, kind, item, settings.console_url)
                 if sent_id is None:
                     break
+                text = build_alert(kind, item, settings.console_url).text
+                if target.direct_chat:
+                    await asyncio.to_thread(add_chat_note, self.home, target.platform, target.chat_id, "assistant", text)
                 discord_dm = target.discord_dm_approval(kind)
                 personal = target.personal_actions(kind)
                 if kind not in _INFO_KINDS and not item.operator_handoff and (target.actionable or discord_dm or personal):
@@ -354,6 +363,7 @@ class OmaNotifications:
                         remember_alert, self.home, kind, item, target.platform, target.chat_id, sent_id,
                         discord_dm_user=target.user_id if discord_dm else "",
                         personal_recipient=(target.user_id or target.chat_id, target.scope_id) if personal else None,
+                        text=text, history=target.direct_chat,
                     )
                 if item.image_url:
                     await self._send_image(runner, target, item.image_url)

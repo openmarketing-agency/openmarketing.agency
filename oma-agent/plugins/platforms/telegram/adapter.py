@@ -3801,9 +3801,13 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             "send_oma_alert", chat_id, metadata, build, parse_mode=ParseMode.HTML,
             thread_id=self._metadata_thread_id(metadata))
 
+    async def close_oma_alert(self, chat_id: str, message_id: str, text: str, outcome: str) -> None:
+        """Show how an OMA alert was answered in place of its buttons (see ``gateway.oma_alert_actions``)."""
+        await self._edit_text(chat_id, message_id, f"{_html.escape(text)}\n\n— {_html.escape(outcome)}", ParseMode.HTML)
+
     async def _handle_oma_alert_callback(self, query, data: str, cb: dict[str, Any]) -> None:
         """``oma:<action>:<code>``: anyone in a configured alert chat may act (checked by the gateway)."""
-        from gateway.oma_alert_actions import act, comment_prompt, parse_callback, remember_message
+        from gateway.oma_alert_actions import act, comment_prompt, note_tap, parse_callback, remember_message
         parsed = parse_callback(data)
         if parsed is None or cb["chat_id"] is None:
             return await answer_callback(query)
@@ -3812,7 +3816,10 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         if action == "comment":
             prompt = await comment_prompt("telegram", chat_id, code, thread_id=thread_id)
             if not prompt.ok:
-                return await answer_callback(query, prompt.message[:_TOAST_LIMIT], show_alert=True)
+                await answer_callback(query, prompt.message[:_TOAST_LIMIT], show_alert=True)
+                if prompt.final:  # already answered elsewhere: show how, in place of the button
+                    await edit_keeping_prompt(self, query, prompt.message)
+                return
             from telegram import ForceReply
             try:
                 msg = await self._send_control_message(
@@ -3823,10 +3830,13 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 logger.warning("[%s] OMA comment prompt failed: %s", self.name, _redact_telegram_error_text(exc))
             return await answer_callback(query)
         user = getattr(query.from_user, "first_name", None) or getattr(query.from_user, "username", None) or ""
+        tapped = time.time()
         result = await act("telegram", chat_id, str(user), action, code, thread_id=thread_id)
         await answer_callback(query, result.message[:_TOAST_LIMIT], show_alert=not result.ok)
         if result.ok or result.final:
             await edit_keeping_prompt(self, query, result.message)
+            if cb["chat_type"] == "private":
+                await note_tap("telegram", chat_id, action, result.message, at=tapped)
 
     async def send_update_prompt(
         self, chat_id: str, prompt: str, default: str = "", session_key: str = "", metadata: Optional[dict[str, Any]] = None) -> SendResult:

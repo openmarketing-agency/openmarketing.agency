@@ -108,8 +108,12 @@ class ActionResult:
     final: bool = False  # the alert can no longer be acted on, so its buttons may be removed
 
 
+def _code(kind: str, key) -> str:
+    return hashlib.sha256(json.dumps([kind, *key]).encode()).hexdigest()[:8]
+
+
 def item_code(kind: str, item: AttentionItem) -> str:
-    return hashlib.sha256(json.dumps([kind, *item.key]).encode()).hexdigest()[:8]
+    return _code(kind, item.key)
 
 
 def parse_callback(data: str) -> Optional[tuple[str, str]]:
@@ -221,15 +225,25 @@ def _save(home: Path, data: dict) -> None:
 
 def remember_alert(home: Path, kind: str, item: AttentionItem, platform: str, chat_id: str,
                    message_id: Optional[str], *, discord_dm_user: str = "",
-                   personal_recipient: tuple[str, str] | None = None) -> None:
-    """Record what an alert's code refers to, and the sent message a reply would point at."""
+                   personal_recipient: tuple[str, str] | None = None, text: str = "",
+                   history: bool = False) -> None:
+    """Record what an alert's code refers to, and the sent message a reply would point at.
+
+    ``text`` is the alert as sent, so its outcome can be shown on it later; ``history`` marks a direct
+    chat whose history holds the alert, so the outcome goes there too."""
     code = item_code(kind, item)
     with _LOCK:
         data = _load(home)
         record = data.get(code) if isinstance(data.get(code), dict) else {}
         messages = [m for m in record.get("messages", []) if isinstance(m, list) and len(m) == 3]
+        alerts = [m for m in record.get("alerts", []) if isinstance(m, list) and len(m) == 3]
+        chats = [c for c in record.get("history", []) if isinstance(c, list) and len(c) == 2]
         if message_id:
             messages.append([platform, chat_id, str(message_id)])
+            alerts.append([platform, chat_id, str(message_id)])
+        if history and [platform, chat_id] not in chats:
+            chats.append([platform, chat_id])
+        text = text or record.get("text") or ""
         discord_approval = ([chat_id, discord_dm_user, str(message_id)]
                             if kind == "approval" and platform == "discord" and discord_dm_user and message_id
                             else record.get("discord_dm_approval"))
@@ -244,6 +258,10 @@ def remember_alert(home: Path, kind: str, item: AttentionItem, platform: str, ch
             **({"choices": list(item.choices)} if item.choices else {}),
             **({"discord_dm_approval": discord_approval} if discord_approval else {}),
             **({"personal_deliveries": deliveries} if deliveries else {}),
+            **({"alerts": alerts[-20:]} if alerts else {}),
+            **({"history": chats[-20:]} if chats else {}),
+            **({"text": text} if text else {}),
+            **({"closed": record["closed"]} if record.get("closed") else {}),
         }
         _save(home, data)
 
@@ -390,6 +408,8 @@ def _check(home: Path, platform: str, chat_ids: tuple[str, ...], action: str, co
         return ActionResult(False, "This alert has expired. Open OMA to continue.", final=True)
     if record["kind"] not in _ACTION_KINDS.get(action, ()):
         return ActionResult(False, f"That action does not apply to this alert ({code}).")
+    if record.get("closed"):
+        return ActionResult(False, record["closed"], final=True)
     if action == "comment" and not body.strip():
         return ActionResult(False, "The message is empty.")
     return record
@@ -437,14 +457,109 @@ async def _answer_console(record: dict, actor: str, action: str, body: str) -> A
                                                          field: value}, kind=kind)
     except AuthorityRefusal as exc:
         if exc.reason in ("not_found", "stale_generation", "approval_not_pending"):
-            return ActionResult(False, "This request was already answered or its chat has ended.", final=True)
+            return ActionResult(False, await _closed_message(record), final=True)
         return ActionResult(False, "OMA could not send this answer. Please try again in OMA.")
     except Exception:
         logger.warning("OMA Console %s answer failed.", kind, exc_info=True)
         return ActionResult(False, "OMA could not send this answer. Please try again in OMA.")
     if isinstance(result, dict) and result.get("status") == "already_resolved":
-        return ActionResult(False, "This request was already answered.", final=True)
+        return ActionResult(False, await _closed_message(record), final=True)
+    await console_prompt_answered(run_id, prompt_id, generation, kind, value)
     return ActionResult(True, done, final=True)
+
+
+# ----------------------------------------------------------------------------- closing Console alerts
+
+_APPROVAL_LINES = {"once": "✅ Approved once.", "session": "✅ Approved for this chat.",
+                   "always": "✅ Always approved.", "deny": "🚫 Denied."}
+_CLOSED = {"console_input": "This question is closed. Open OMA to see its chat.",
+           "tool_approval": "This request is closed. Open OMA to see its chat."}
+_EDIT_TIMEOUT = 12
+_BACKGROUND: set[asyncio.Task] = set()
+
+
+def _answered_line(kind: str, value: str) -> str:
+    """How a Console question or approval was answered, as its alerts show it once it closes."""
+    if kind == "tool_approval":
+        return _APPROVAL_LINES.get(value, "✅ Answered.")
+    answer = " ".join(str(value or "").split())
+    return f"✅ Answered: {answer[:300]}" if answer else "⏭️ Skipped."
+
+
+def _close(home: Path, code: str, line: str) -> Optional[dict]:
+    """Mark an open alert closed with ``line`` and queue the line for its chats' history; None if already closed."""
+    from gateway import oma_chat_notes
+
+    with _LOCK:
+        data = _load(home)
+        record = data.get(code)
+        if not isinstance(record, dict) or record.get("closed"):
+            return None
+        record["closed"] = line
+        _save(home, data)
+    for platform, chat_id in record.get("history", []):
+        oma_chat_notes.add(home, platform, chat_id, "assistant", line)
+    return record
+
+
+async def _show_closed(record: dict, line: str) -> None:
+    """Swap each sent alert's buttons for how it was answered, where the chat can edit its messages."""
+    from gateway.config import Platform
+
+    adapters = getattr(_RUNNER, "adapters", None) or {}
+    for platform, chat_id, message_id in record.get("alerts", []):
+        try:
+            close = getattr(adapters.get(Platform(platform)), "close_oma_alert", None)
+            if callable(close):
+                await asyncio.wait_for(close(chat_id, message_id, record.get("text") or record.get("label", ""), line),
+                                       timeout=_EDIT_TIMEOUT)
+        except Exception:
+            logger.debug("OMA could not mark a closed alert on %s.", platform)
+
+
+async def console_prompt_answered(run_id: str, prompt_id: str, generation: int, kind: str, value: str) -> None:
+    """Close the chat alerts of a Console question (``clarify``) or ``approval`` answered anywhere."""
+    alert_kind = "tool_approval" if kind == "approval" else "console_input"
+    line = _answered_line(alert_kind, value)
+    try:
+        record = await asyncio.to_thread(_close, _home(), _code(alert_kind, (run_id, prompt_id, generation)), line)
+        if record is not None:
+            await _show_closed(record, line)
+    except Exception:
+        logger.warning("OMA could not close the chat alerts of an answered Console %s.", kind, exc_info=True)
+
+
+def close_answered_prompt(run_id: str, prompt_id: str, generation: int, kind: str, value: str) -> None:
+    """``console_prompt_answered`` for an answer given in the Console, without delaying its response."""
+    task = asyncio.get_running_loop().create_task(console_prompt_answered(run_id, prompt_id, generation, kind, value))
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
+_TAP_LABELS = {"approve": "Approve and queue", "unblock": "Unblock", "fix": "Retry Maintenance",
+               "confirm": "Confirm plan", "allow": "Approve once", "deny": "Deny"}
+
+
+async def note_tap(platform: str, chat_id: str, action: str, outcome: str, *, at: float) -> None:
+    """Queue a tap on an alert's button in a private chat, and what it did, for that chat's history."""
+    from gateway import oma_chat_notes
+
+    def queue() -> None:
+        home = _home()
+        label = _TAP_LABELS.get(action, action)
+        oma_chat_notes.add(home, platform, chat_id, "user", f'[Tapped "{label}" on the alert above]', at=at)
+        oma_chat_notes.add(home, platform, chat_id, "assistant", outcome)
+
+    try:
+        await asyncio.to_thread(queue)
+    except Exception:
+        logger.warning("OMA could not keep an alert tap for this chat's history.", exc_info=True)
+
+
+async def _closed_message(record: dict) -> str:
+    """The reply to an answer for a Console alert that is no longer open: how it was answered, if known."""
+    current = await asyncio.to_thread(_record, _home(), _code(record["kind"], record["key"]))
+    return (current or {}).get("closed") or _CLOSED[record["kind"]]
 
 
 async def _run(platform: str, chat_ids: tuple[str, ...], actor: str, action: str, code: str,
@@ -509,6 +624,8 @@ def _check_personal_alert(home: Path, platform: str, chat_id: str, user_id: str,
     kind = record["kind"]
     if kind not in PERSONAL_ALERT_KINDS or (action != "hint" and kind not in _ACTION_KINDS.get(action, ())):
         return ActionResult(False, "That action does not apply to this alert.")
+    if record.get("closed"):
+        return ActionResult(False, record["closed"], final=True)
     if action == "comment" and not body.strip():
         return ActionResult(False, "Enter your reply.")
     # A changed allowlist, a manual destination, or a disconnect revokes the automatic route.
@@ -559,7 +676,7 @@ async def act_on_personal_alert(platform: str, chat_id: str, user_id: str, messa
 
         kind = "approval" if checked["kind"] == "tool_approval" else "clarify"
         if (*checked["key"], kind) not in console_attention_prompts(_RUNNER):
-            return ActionResult(False, "This Console request has already been answered or expired.", final=True)
+            return ActionResult(False, await _closed_message(checked), final=True)
         return await _answer_console(checked, actor, action, body)
     return await asyncio.to_thread(_apply, home, checked, actor, action, body)
 
@@ -570,6 +687,8 @@ def _comment_prompt_sync(home: Path, platform: str, chat_ids: tuple[str, ...], c
     record = _record(home, code)
     if record is None or record["kind"] not in _ACTION_KINDS["comment"]:
         return ActionResult(False, "This alert has expired. Open OMA to continue.")
+    if record.get("closed"):
+        return ActionResult(False, record["closed"], final=True)
     label = record.get("label") or code
     if record["kind"] == "input":
         return ActionResult(True, "📝 Reply to this message with the changes you want to the plan.")
