@@ -6,6 +6,7 @@ import { Loading } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
 import { loadPublicationCalendar, type PublicationCalendar } from "@/lib/server/agent-publications";
 import { loadAgentWorkspace, WorkspaceRequestError } from "@/lib/server/agent-workspace";
+import { readOpenStep } from "@/lib/server/first-session";
 
 import { CalendarView } from "./calendar-view";
 import { calendarGrid, monthParam } from "./calendar-range";
@@ -15,7 +16,7 @@ export const metadata = { title: "Calendar" };
 type Props = { searchParams: Promise<{ month?: string | string[]; campaign?: string | string[] }> };
 
 async function Calendar({ searchParams }: Props) {
-  await requireUser();
+  const user = await requireUser();
   const { month: monthValue, campaign: campaignValue } = await searchParams;
   const month = monthParam(typeof monthValue === "string" ? monthValue : undefined, new Date());
   const grid = calendarGrid(month);
@@ -31,7 +32,11 @@ async function Calendar({ searchParams }: Props) {
     error = cause.status === 404 && cause.message === "Unknown workspace request."
       ? "The publication calendar needs a newer oma-agent." : cause.message;
   }
-  return <CalendarView month={month} days={grid.days} campaigns={campaigns} campaign={campaign} calendar={calendar} error={error} />;
+  // Only a month with nothing at all in it points back to the first session's open step, so only it reads that step.
+  const empty = !error && !calendar.publications.length && !calendar.skipped && !calendar.unavailableCampaigns.length;
+  const step = empty ? await readOpenStep(user.id) : null;
+  return <CalendarView month={month} days={grid.days} campaigns={campaigns} campaign={campaign} calendar={calendar} error={error}
+    step={step} />;
 }
 
 export default function CalendarPage(props: Props) {

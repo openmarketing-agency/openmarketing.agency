@@ -18,6 +18,10 @@ import "./console-shell.css";
 
 /** The rail's icons, drawn as in the design: 20px, 2px strokes (2.3 on the current page). */
 const icons: Record<RailId, ReactNode> = {
+  home: <>
+    <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+    <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  </>,
   campaigns: <><path d="m3 11 18-5v12L3 14v-3z" /><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" /></>,
   approvals: <><rect x="8" y="2" width="8" height="4" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="m9 14 2 2 4-4" /></>,
   calendar: <>
@@ -107,10 +111,12 @@ function ConsoleFrame({ email, brand, children, conversation, chatMinimized, pat
     setSeenRequest(chatRequest);
     if (chatRequest) setMinimized(false);
   }
-  // A campaign's own page holds its chat in the Overview, as "Ask the agents", and a draft's editor holds a chat with
-  // the agent that wrote it, so the shell leaves its own chat out there.
+  // A campaign's own page holds its chat in the Overview, as "Ask the agents", a draft's editor holds a chat with the
+  // agent that wrote it, and Home holds the workspace chat under the team lead's thread, so the shell leaves its own
+  // chat out there.
   const campaignPage = /^\/campaigns\/[^/]+(?:\/drafts\/[^/]+)?$/.test(pathname);
-  const hasConversation = Boolean(conversation) && pathname !== "/tasks" && pathname !== "/incidents" && !campaignPage;
+  const hasConversation = Boolean(conversation) && pathname !== "/tasks" && pathname !== "/incidents" && pathname !== "/home"
+    && !campaignPage;
   const chatOpen = hasConversation && (mobilePane?.pathname === pathname ? mobilePane.chat : Boolean(chatLinked) || chatPage);
   // The chat page is the chat, so it can't be folded away there.
   const folded = minimized && !chatPage;
@@ -136,7 +142,7 @@ function ConsoleFrame({ email, brand, children, conversation, chatMinimized, pat
   function navigation(close?: (destination: string) => void) {
     return (
       <>
-        <Link href="/dashboard" className="rail-brand" aria-label="OMA home" onNavigate={close && (() => close("/dashboard"))}>
+        <Link href="/home" className="rail-brand" aria-label="OMA home" onNavigate={close && (() => close("/home"))}>
           {/* The OMA lockup from public/; it narrows to its mark while the rail is closed. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="rail-logo" src="/oma-wordmark.svg" alt="OMA" />

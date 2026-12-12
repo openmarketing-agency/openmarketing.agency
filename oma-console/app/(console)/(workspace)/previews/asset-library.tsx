@@ -12,8 +12,10 @@ import { useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronDown, LayoutGrid, Search } from "lucide-react";
 
 import { LocalDate } from "@/components/local-time";
+import { OpenStepNote } from "@/components/open-step-note";
 import { assetTypes, seriesNoun, tabLabels, type AssetType, type LibraryAsset } from "@/lib/asset-library";
 import { previewPath } from "@/lib/console-links";
+import type { OpenStep } from "@/lib/first-session";
 
 import { AssetThumb, seconds, StatusPill, TypeBadge, TypeIcon } from "./asset-parts";
 
@@ -77,7 +79,12 @@ export function AssetsIntro({ search }: { search?: ReactNode }) {
   </header>;
 }
 
-export function AssetLibrary({ assets, campaigns }: { assets: LibraryAsset[]; campaigns: { id: string; name: string }[] }) {
+export function AssetLibrary({ assets, campaigns, step }: {
+  assets: LibraryAsset[];
+  campaigns: { id: string; name: string }[];
+  /** The first-session step still open, which the page passes only when there are no assets at all. */
+  step?: OpenStep | null;
+}) {
   const params = useSearchParams();
   const [query, setQuery] = useState("");
   const type = assetTypes.find((item) => item === params.get("type"));
@@ -140,7 +147,8 @@ export function AssetLibrary({ assets, campaigns }: { assets: LibraryAsset[]; ca
       {cards.map((card) => <li key={`${card.asset.campaign}/${card.members ? `series/${card.asset.series}` : card.asset.name}`}>
         <AssetCard {...card} onOpen={() => go({ series: seriesKey(card.asset) }, true)} />
       </li>)}
-    </ul> : <p className="al-empty">{assets.length ? empty
+    </ul> : <p className="al-empty">{assets.length ? empty : step ? <>No assets yet.
+      <OpenStepNote step={step}>The emails, videos, pages and docs your agents make will show here.</OpenStepNote></>
       : "No assets yet. The emails, videos, pages and docs your agents make for you to review show up here."}</p>}
   </>;
 }

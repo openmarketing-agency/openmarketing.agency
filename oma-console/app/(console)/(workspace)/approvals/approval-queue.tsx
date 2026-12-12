@@ -17,6 +17,7 @@ import { useNow } from "@/components/use-now";
 import { agentDisplayName, agentRole } from "@/lib/agent-name";
 import { approvalPath, approvalsPath, blockedTaskPath } from "@/lib/console-links";
 import { draftPlace, shapeLabel } from "@/lib/draft-identity";
+import type { OpenStep } from "@/lib/first-session";
 import { platformName } from "@/lib/publication-labels";
 import type { CampaignPublicationGroup } from "@/lib/server/agent-publications";
 import type { BlockedTasks } from "@/lib/server/blocked-tasks";
@@ -70,7 +71,7 @@ function ChannelMark({ channel, platform }: { channel: string; platform: string 
   return <PlatformMark platform={channel === "web" || channel === "email" ? platform : channel} size={18} />;
 }
 
-export function ApprovalQueue({ groups, campaign, error, initial, blocked, focusTask }: {
+export function ApprovalQueue({ groups, campaign, error, initial, blocked, focusTask, step }: {
   groups: CampaignPublicationGroup[];
   /** The campaign the page's address names: chosen in the campaign filter. */
   campaign?: string;
@@ -81,6 +82,8 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
   blocked?: BlockedTasks;
   /** The blocked task this page's own link names (`board/id`): opened. */
   focusTask?: string;
+  /** The first-session step still open, which the page passes only when nothing waits: "All caught up" names it. */
+  step?: OpenStep | null;
 }) {
   const now = useNow();
   const asked = useAsked();
@@ -293,7 +296,7 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
               </>}
             </div>}
         </div>
-      </> : !error && <CaughtUp groups={groups} />}
+      </> : !error && <CaughtUp groups={groups} step={step} />}
     </div>
   );
 }

@@ -28,6 +28,19 @@
   --ds-well: #f4f2ee;
   --ds-rule: #f0ede7;
   --ds-live: #2e9e62;
+  /* A quiet panel beside the page, such as Home's "Getting started". */
+  --ds-panel: #faf8f5;
+  /* Ink and wash for something done or saved. */
+  --ds-good: #1f6b45;
+  --ds-good-wash: #e3f5e9;
+  /* Reading text, such as a message in a thread: a step softer than ink. */
+  --ds-prose: #22343b;
+  /* The white of the page, and of a card or a composer lifted off it. */
+  --ds-paper: #fff;
+  /* A well pressed a little deeper: the track under a progress bar, a chip under the pointer. */
+  --ds-well-deep: #ece8e1;
+  /* The outline of a shape still empty, such as a step to come. */
+  --ds-edge: #d9d4cc;
 
   /* Each colour: a top and bottom stop for cushions, and the tint its shadow takes. */
   --harbor-peach: #ffb59a;    --harbor-peach-top: #ffd6c6;  --harbor-peach-shade: rgba(214, 110, 74, 0.38);

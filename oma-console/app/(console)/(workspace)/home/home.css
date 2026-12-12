@@ -1,0 +1,210 @@
+/* Home: layout only. The team lead's thread and the chat on the left, "Getting started" or today on the right. */
+
+.hm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 30px;
+  align-items: start;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 32px;
+}
+.hm-main { display: flex; flex-direction: column; gap: 18px; width: 100%; max-width: 800px; min-width: 0; margin: 0 auto; }
+
+.hm-head { display: flex; align-items: center; gap: 16px; padding: 34px 0 10px; }
+/* As wide as the board's mascot, about 97px: ours is wider for its height, so it stands lower. */
+.hm-mascot { flex: none; width: auto; height: 45px; }
+.hm-head h1 { margin: 0; color: var(--ds-ink); font-family: var(--ds-display); font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; }
+.hm-head p { margin: 5px 0 0; color: var(--ds-muted); font-size: 15px; font-weight: 400; }
+
+/* A read that failed: the plain line and Try again, with the server's own words folded under them. */
+.hm-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.hm-alert > span { flex: 1 1 16em; }
+.hm-alert > .ds-tech { flex: 1 0 100%; }
+
+/* "Getting started" in one line: shown only at narrow widths, where the list itself falls below the chat. */
+.hm-start-line { display: none; }
+
+.hm-thread { display: flex; flex-direction: column; gap: 22px; padding: 6px 0 10px; }
+.hm-earlier {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ds-well);
+  color: var(--ds-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.hm-earlier svg { transition: transform 0.2s var(--out); }
+.hm-earlier svg[data-open] { transform: rotate(180deg); }
+.hm-msg { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: start; }
+.hm-msg-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hm-msg-from { color: var(--ds-ink); font-size: 14px; font-weight: 800; }
+.hm-msg-body > p { margin: 0; color: var(--ds-prose); font-size: 15.5px; line-height: 1.6; }
+
+/* The chat goes on under the team lead's messages as one conversation: no card, title or greeting of its own. Its own
+   box takes no room, so its messages flow in the column like the thread's, and the message box under them stays at the
+   bottom of the screen all the way down the column, as the board draws it. */
+.hm .runtime-chat[data-page] { display: contents; }
+.hm .runtime-chat[data-page] .chat-ask-heading,
+.hm .runtime-chat[data-page] .runtime-conversation-empty { display: none; }
+.hm .runtime-chat[data-page] .runtime-messages { flex: none; gap: 22px; min-height: 0; max-height: none; overflow: visible; padding: 0; border-top: 0; }
+/* Nothing said yet: no empty box between the thread and the message box. */
+.hm .runtime-chat[data-page] .runtime-messages:not(:has(> :not(.runtime-conversation-empty))) { display: none; }
+/* A new message scrolls into view above the box, not under it. */
+.hm .runtime-chat[data-page] .runtime-messages > * { scroll-margin-bottom: 200px; }
+/* The team lead's answers read like the messages above them; yours sit on the right, in navy. */
+.hm .runtime-chat[data-page] .runtime-message:not(.from-notification):not(.from-user) { grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; row-gap: 8px; }
+.hm .runtime-chat[data-page] .runtime-message:not(.from-notification):not(.from-user) > strong { color: var(--ds-ink); font-size: 14px; }
+.hm .runtime-chat[data-page] .runtime-message:not(.from-notification):not(.from-user) > :is(p, .doc-chat) {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ds-prose);
+  font-size: 15.5px;
+  line-height: 1.6;
+}
+.hm .runtime-chat[data-page] .runtime-message:not(.from-notification) .doc-chat :is(p, li) { font-size: 15.5px; line-height: 1.6; }
+.hm .runtime-chat[data-page] .runtime-message.from-user { padding-left: 0; }
+/* Who said it, for screen readers; the side says it on screen. */
+.hm .runtime-chat[data-page] .runtime-message.from-user > strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hm .runtime-chat[data-page] .runtime-message.from-user > :is(p, .doc-chat) {
+  max-width: 78%;
+  padding: 11px 16px;
+  border-radius: 20px 20px 6px 20px;
+  background: linear-gradient(180deg, var(--harbor-navy-top) 0%, var(--harbor-navy) 100%);
+  box-shadow: 0 8px 16px -10px var(--harbor-navy-shade);
+  color: var(--ds-paper);
+  font-size: 15.5px;
+  line-height: 1.5;
+}
+.hm .runtime-chat[data-page] .runtime-message.from-user :is(a, strong, code) { color: inherit; }
+.hm .runtime-chat[data-page] .chat-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 0 22px;
+  background: linear-gradient(180deg, transparent 0, var(--ds-paper) 26px);
+}
+/* As the board draws it: a white, round box, with the words on top, then attach and send. */
+.hm .runtime-chat[data-page] .chat-compose-box {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 10px 16px;
+  border-radius: 24px;
+  background: var(--ds-paper);
+  box-shadow: var(--harbor-card-shadow);
+}
+.hm .runtime-chat[data-page] .chat-compose-box textarea { order: -1; flex: 1 0 100%; min-height: 34px; max-height: 8rem; padding: 6px 0; font-size: 16px; }
+.hm .runtime-chat[data-page] .chat-compose-attach { width: 34px; height: 34px; border-radius: 11px; background: var(--ds-well); }
+.hm .runtime-chat[data-page] .chat-compose-send.ds-cushion { width: 38px; height: 38px; margin-left: auto; }
+/* On a short screen the box stays where it is, so it never covers the thread. */
+@media (max-height: 560px) {
+  .hm .runtime-chat[data-page] .chat-dock { position: static; }
+}
+
+/* Beside the thread. */
+.hm-side { position: sticky; top: calc(var(--workbench-header, 0px) + 16px); display: flex; flex-direction: column; gap: 14px; padding: 34px 0 24px; }
+.hm-card { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 20px; background: var(--ds-panel); }
+.hm-card > h2 {
+  display: flex;
+  align-items: center;
+  margin: 0 0 2px;
+  color: var(--ds-faint);
+  scroll-margin-top: calc(var(--workbench-header, 0px) + 32px);
+}
+.hm-card > h2 > :is(span, a) { margin-left: auto; color: var(--ds-faint); font-size: 12.5px; letter-spacing: 0; text-transform: none; }
+.hm-card > h2 > a { color: var(--ds-link); text-decoration: none; }
+.hm-card > p { margin: 0; color: var(--ds-muted); font-size: 13.5px; line-height: 1.55; }
+.hm-card > .ds-cushion { align-self: flex-start; }
+
+.hm-bar { height: 6px; overflow: hidden; border-radius: 999px; background: var(--ds-well-deep); }
+.hm-bar i { display: block; width: var(--hm-done, 0%); height: 100%; border-radius: inherit; background: var(--ds-live); transition: width 0.3s var(--out); }
+.hm-steps { display: flex; flex-direction: column; margin: 4px 0 0; padding: 0; list-style: none; }
+.hm-steps li {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 7px 0;
+  color: var(--ds-faint);
+  font-size: 14px;
+  font-weight: 700;
+}
+.hm-steps li > i {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--ds-paper);
+  box-shadow: 0 0 0 1.5px var(--ds-edge);
+  font-size: 12.5px;
+  font-style: normal;
+  font-weight: 800;
+}
+.hm-steps small { display: block; color: var(--ds-faint); font-size: 12.5px; font-weight: 600; }
+.hm-steps li[data-state="done"] { color: var(--ds-body); }
+.hm-steps li[data-state="done"] > i { background: var(--harbor-mint-top); box-shadow: none; color: var(--ds-good); }
+/* Running, the marker is the ring itself, turning; it holds still for reduced motion, as every ring does. */
+.hm-steps li[data-state="running"] { color: var(--ds-body); }
+.hm-steps li[data-state="running"] > i { background: transparent; box-shadow: none; color: var(--ds-link); }
+.hm-steps li[data-state="now"] { color: var(--ds-ink); }
+.hm-steps li[data-state="now"] > i { background: var(--ds-ink); box-shadow: none; color: var(--ds-paper); }
+
+.hm-complete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--ds-good-wash);
+  color: var(--ds-good);
+  font-size: 14px;
+  font-weight: 800;
+}
+.hm-complete svg { color: var(--ds-live); }
+.hm-complete small { margin-left: auto; font-weight: 700; }
+.hm-today { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.hm-today li { display: grid; grid-template-columns: 44px 18px minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 0; font-size: 13.5px; }
+.hm-today time { color: var(--ds-muted); font-weight: 800; font-variant-numeric: tabular-nums; }
+.hm-today span { overflow: hidden; color: var(--ds-ink); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+
+@container workbench-main (max-width: 60rem) {
+  .hm { grid-template-columns: minmax(0, 1fr); padding-inline: 18px; }
+  .hm-side { position: static; padding-top: 0; }
+  .hm-main { max-width: none; }
+  .hm-start-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 14px;
+    border-radius: 16px;
+    background: var(--ds-panel);
+    color: var(--ds-ink);
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .hm-start-line:hover { background: var(--ds-well); }
+  .hm-start-line > span { flex: 1; min-width: 0; }
+  .hm-start-line > svg { flex: none; color: var(--ds-muted); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-earlier svg, .hm-bar i { transition: none; }
+}

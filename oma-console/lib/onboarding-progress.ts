@@ -241,8 +241,8 @@ export const phaseHome: Record<OnboardingPhase, string> = {
   starting: "/onboarding/progress",
   researching: "/onboarding/progress",
   review: "/onboarding/progress",
-  launching: "/dashboard",
-  saved: "/dashboard",
+  launching: "/home",
+  saved: "/home",
 };
 
 /** A campaign agent's role from its id, such as `launch-week__publisher` → "Publisher". */

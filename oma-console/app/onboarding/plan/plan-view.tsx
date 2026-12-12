@@ -6,8 +6,7 @@
 
 "use client";
 
-import { ArrowRight, Check, ChevronDown, MessageSquare, Plug, Plus, X } from "lucide-react";
-import Link from "next/link";
+import { Check, ChevronDown, MessageSquare, Plug, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 
@@ -15,7 +14,7 @@ import {
   confirmPlan, requestPlanChanges, steerPlanChanges, type ChangesState, type ConfirmState,
 } from "@/app/actions/onboarding";
 import {
-  ChannelChip, HarborWord, CrewAvatar, CrewStack, Cushion, mascots, objects, roleLabel, Scene, type HarborTone, type ObjectName,
+  ChannelChip, HarborWord, CrewAvatar, CrewStack, Cushion, objects, roleLabel, Scene, type HarborTone, type ObjectName,
 } from "@/components/design-system";
 import type { CampaignPreview } from "@/lib/onboarding-findings";
 import type { OnboardingProgress } from "@/lib/server/onboarding-progress";
@@ -50,10 +49,10 @@ export function PlanView({ initial, site }: { initial: OnboardingProgress; site:
   const router = useRouter();
   const elsewhere = !confirmation.confirmed && !confirming && (progress.phase === "launching" || progress.phase === "saved");
 
-  // Confirmed from another tab: the second stage is followed on the dashboard.
+  // Confirmed, here or in another tab: the first session goes on at Home, where the team lead walks through what's next.
   useEffect(() => {
-    if (elsewhere) router.replace("/dashboard");
-  }, [elsewhere, router]);
+    if (elsewhere || confirmation.confirmed) router.replace("/home");
+  }, [elsewhere, confirmation.confirmed, router]);
   const [panel, setPanel] = useState<"add" | null>(null);
   // Between sending a change and the next poll, the board hasn't shown the revision yet.
   const [awaiting, setAwaiting] = useState(false);
@@ -215,13 +214,12 @@ export function PlanView({ initial, site }: { initial: OnboardingProgress; site:
       </div>
 
       {panel === "add" && <AddCampaign send={askToAdd} sending={sending} onClose={() => setPanel(null)} />}
-      {confirming && (
+      {(confirming || confirmation.confirmed) && (
         <div className="flow-plan-working" role="status">
           <div className="ds-card"><span className="ds-ring" style={{ "--ring-size": "20px" } as CSSProperties} aria-hidden="true" />
             Setting up {campaignCount(campaigns.length).toLowerCase()}…</div>
         </div>
       )}
-      {confirmation.confirmed && <Confirmed count={campaigns.length} />}
     </div>
   );
 }
@@ -333,30 +331,6 @@ function AddCampaign({ send, sending, onClose }: { send: (form: FormData) => voi
         </form>
         <p className="flow-drawer-hint">For any other change, message the team lead in the chat.</p>
       </aside>
-    </div>
-  );
-}
-
-/** After confirmation: the campaigns are set up paused, and Campaigns is where they're resumed. */
-function Confirmed({ count }: { count: number }) {
-  const next = useRef<HTMLAnchorElement>(null);
-  useEffect(() => next.current?.focus(), []);
-  return (
-    <div className="flow-plan-done">
-      <div role="dialog" aria-modal="true" aria-labelledby="flow-done-title" className="ds-pop">
-        <Scene scene="plan" className="flow-plan-done-scene">
-          {/* eslint-disable-next-line @next/next/no-img-element -- a decorative mascot from public/ */}
-          <img className="ds-wake" src={mascots.boat.src ?? undefined} alt="" />
-        </Scene>
-        <div className="flow-plan-done-copy">
-          <h2 id="flow-done-title">You’re all set.</h2>
-          <p>{campaignCount(count)} {count === 1 ? "is" : "are"} being set up, paused. Connect the tools each one needs, then resume it from Campaigns.</p>
-          <div>
-            <Cushion asChild tone="navy"><Link ref={next} href="/campaigns">Go to Campaigns<ArrowRight size={18} strokeWidth={2.6} aria-hidden="true" /></Link></Cushion>
-            <Cushion asChild><Link href="/dashboard">Open the dashboard</Link></Cushion>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

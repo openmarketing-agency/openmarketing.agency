@@ -7,6 +7,7 @@ headings over Figtree, pastel surfaces, and a few mascots that move. Screens are
 | --- | --- | --- |
 | Tokens | `tokens.css` | Fonts, the ink and colours, shadows, easing. Nothing else defines a colour. |
 | Primitives | `primitives.css`, `motion.css`, `scene.css` | `ds-*` classes: cushion, well, card, pill, glass, tick, chip, band, sheen, beads, avatar, word, kbd, ring, live dot, quiet link, step pills, scenes, motion. `data-tint` picks a colour for any of them. |
+| Surfaces | `surfaces.css` | `ds-*` classes the console's own pages are laid out with: page, panel, tabs, fields, dialog, notes such as the tip, the done line and the next step, and the "Technical details" fold (`ds-tech`) that keeps raw messages out of plain text. |
 | Components | `*.tsx`, exported from `index.ts` | React parts with behaviour or variants: `Cushion`, `Scene`, `StepPills`, `CrewAvatar`, `CrewStack`, `HarborWord`, `ChannelChip`. |
 | Art | `art.ts` → `public/design-system/` | Every picture by name, with the canvas blob it's exported from. |
 | Screens | next to their route, such as `app/onboarding/link.css`, `progress/research.css`, `plan/plan.css` | Layout only, prefixed by screen (`flow-*` for onboarding). |

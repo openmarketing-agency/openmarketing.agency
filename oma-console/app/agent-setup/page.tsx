@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: "Set up your agents" };
 async function AgentSetup() {
   const user = await requireUser();
   if (!needsAgentSetup(user.id)) {
-    redirect(isProjectSetupComplete(readProjectSetup(user.id)) ? "/dashboard" : "/onboarding");
+    redirect(isProjectSetupComplete(readProjectSetup(user.id)) ? "/home" : "/onboarding");
   }
   const { records, error } = await loadAgentWorkspace();
   if (!records?.standaloneModels) {

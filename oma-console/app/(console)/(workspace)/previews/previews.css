@@ -96,6 +96,7 @@
   margin: 0; padding: 24px 26px; border-radius: 22px; background: #fff; box-shadow: var(--harbor-card-shadow);
   color: var(--ds-muted); font-size: 15px; line-height: 1.5; text-align: center;
 }
+.al-empty > .ds-next-step { margin-top: 14px; }
 
 /* The card pictures: the asset itself, scaled down, in the frame of its kind. */
 .al-th { position: absolute; inset: 0; display: flex; box-sizing: border-box; }
