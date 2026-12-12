@@ -105,7 +105,7 @@ test("after a read fails, Home keeps the session it has on screen and says so in
   // The last good session stays, drawn with the banner over it: the thread, the open form and the list.
   const kept = home(session({ campaigns: [pulse, running, tutorials], started: true }), raw);
   assert.match(kept, /<h1>Getting you started<\/h1>/);
-  assert.match(kept, /<section class="hm-thread" aria-label="Team lead">/);
+  assert.match(kept, /<section class="hm-thread" aria-label="OMA">/);
   assert.match(kept, /Save these rules/);
   assert.match(kept, /Getting started<span>2 of 5<\/span>/);
   assert.match(kept, /<div class="ds-warn hm-alert"><span role="alert">Couldn’t reach your workspace just now\.<\/span><button[^>]*>Try again<\/button>/);
@@ -210,14 +210,14 @@ test("a message that arrives during a visit is announced in one short line, and 
     return firstSessionThread(after).filter(({ id }) => !seen.has(id));
   };
   const ready = { ...drafting(), draft: { campaignId: "buying-intent", item: draft }, waiting: 1 };
-  assert.equal(newMessagesLine(arrived(drafting(), ready)), "Team lead: Here’s your first draft.");
+  assert.equal(newMessagesLine(arrived(drafting(), ready)), "OMA: Here’s your first draft.");
   assert.equal(newMessagesLine(arrived(session(), session({ campaigns: [pulse, running, tutorials], started: true }))),
-    "Team lead: 2 new messages.", "the rules and the wait for the draft arrive together");
+    "OMA: 2 new messages.", "the rules and the wait for the draft arrive together");
   assert.equal(newMessagesLine(arrived(ready, ready)), "");
 
   // The thread isn't a live region, so a refresh or "Earlier" reads nothing; one status line, empty on load, speaks.
   const html = home(ready);
-  assert.match(html, /<section class="hm-thread" aria-label="Team lead">/);
+  assert.match(html, /<section class="hm-thread" aria-label="OMA">/);
   assert.match(html, /<\/section><p class="sr-only" role="status"><\/p><p>the workspace chat<\/p>/);
 });
 
@@ -258,11 +258,11 @@ test("on a narrow screen a line at the top of the column leads to the list, and 
   assert.doesNotMatch(html, /hm-chat|Ask the team lead/);
 });
 
-test("the chat is Home's own conversation: under the thread, as the team lead, with no card or title on screen", () => {
+test("the chat is Home's own conversation: under the thread, as OMA, with no card or title on screen", () => {
   function Chat() {
     const panel = useContext(CampaignChatContext);
     return createElement("p", null, `page=${panel?.page} from=${panel?.agentName} fixed=${panel?.fixed}`);
   }
   const html = renderToStaticMarkup(inRouter(createElement(HomeView, { session: session(), actions, chat: createElement(Chat) })));
-  assert.match(html, /<\/section><p class="sr-only" role="status"><\/p><p>page=true from=Team lead fixed=true<\/p>/);
+  assert.match(html, /<\/section><p class="sr-only" role="status"><\/p><p>page=true from=OMA fixed=true<\/p>/);
 });
