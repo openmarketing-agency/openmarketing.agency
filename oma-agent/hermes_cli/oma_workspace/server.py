@@ -2816,9 +2816,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             default_tools.PATH: lambda: default_tools.serve(self),
             provider_auth.PATH: lambda: reply_with(self, lambda: provider_auth.update(
                 self.server.root.parent, self.read_update(1024))),
-            **{path: lambda area=area: reply_with(self, lambda: uploads.save(
-                self.server.root.parent, self.read_update(uploads.MAX_REQUEST), area))
-               for path, area in ((uploads.CHAT_PATH, "chat"), (uploads.ONBOARDING_PATH, "onboarding"))},
+            **uploads.post_routes(self),
             "/workspace/analytics": self.post_analytics,
             "/workspace/documents/layout": self.post_document_layout,
             "/workspace/onboarding/start": self.post_onboarding,
@@ -3001,6 +2999,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     def do_PUT(self):
         if self.path == "/workspace/channels":
             return self.put_channels()
+        if self.path.startswith(uploads.CHUNKED_PATH + "/"):
+            return uploads.serve_chunk(self)
         path = re.fullmatch(r"/workspace/([^/]+)/([^/]+)(/knowledge|/config|/plan|/lifecycle|/mode)?", self.path)
         selection = self.path == "/workspace/tool-selections"
         if not selection and (not path or (path[3] == "/knowledge" and path[1] != "brands") or (
