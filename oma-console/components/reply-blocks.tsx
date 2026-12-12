@@ -259,7 +259,7 @@ export function CampaignsBlock() {
   return <OmaBlock label="Your campaigns" blocks={blocks} publications={false}
     rows={(data) => [...data.campaigns]
       .sort((a, b) => Number(b.state === "running") - Number(a.state === "running"))
-      .map((campaign) => <li key={campaign.id}>
+      .map((campaign) => <li key={campaign.id} className="rb-campaign">
         <span className="rb-row-text"><strong>{campaign.name}</strong></span>
         <span className="ds-status" data-tone={stateLabels[campaign.state].tone}><i aria-hidden="true" />{stateLabels[campaign.state].text}</span>
         <Link className="rb-row-go" href={campaignPath(campaign.id)} aria-label={`Open ${campaign.name}`}>Open</Link>

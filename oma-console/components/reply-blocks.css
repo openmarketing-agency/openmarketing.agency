@@ -223,6 +223,7 @@
   background: #fff;
   box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.06), 0 10px 24px -18px rgba(10, 37, 48, 0.45);
 }
+.rb-oma { container-type: inline-size; }
 .rb-oma > ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .rb-oma > ul > li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 2px; }
 .rb-oma > ul > li + li { border-top: 1px solid var(--ds-rule); }
@@ -239,8 +240,9 @@
 }
 .rb-mark > i { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-edge); }
 .rb-row-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
-.rb-row-text strong { overflow: hidden; color: var(--ds-ink); font-size: 14.5px; font-weight: 800; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
-.rb-row-text small { overflow: hidden; color: var(--ds-muted); font-size: 13px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.rb-row-text :is(strong, small) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.rb-row-text strong { color: var(--ds-ink); font-size: 14.5px; font-weight: 800; line-height: 1.3; }
+.rb-row-text small { color: var(--ds-muted); font-size: 13px; line-height: 1.35; }
 .rb-oma .rb-row-go {
   flex: none;
   padding: 6px 12px;
@@ -256,6 +258,14 @@
 .rb-oma .rb-row-go:hover { color: var(--ds-link); }
 .rb-oma .rb-more { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px; color: var(--ds-link); font-size: 13.5px; font-weight: 800; text-decoration: none; }
 .rb-oma .rb-more:hover { text-decoration: underline; }
+
+/* In the narrow side panel a campaign's status goes under its name, so the name keeps its room. */
+@container (max-width: 400px) {
+  .rb-oma > ul > li.rb-campaign { display: grid; grid-template-areas: "name go" "status go"; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .rb-campaign > .rb-row-text { grid-area: name; }
+  .rb-campaign > .ds-status { grid-area: status; justify-self: start; }
+  .rb-campaign > .rb-row-go { grid-area: go; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .rb-followups button, .rb-section > summary i { transition: none; }
