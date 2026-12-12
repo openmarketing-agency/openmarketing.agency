@@ -703,6 +703,7 @@ _DIRECT_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
 
 
 class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
     ALLOW_ALL_ENV_PREFIX = "WEIXIN"
     supports_code_blocks = True  # Weixin renders fenced code blocks
     splits_long_messages = True  # send() chunks via _split_text()
@@ -1424,6 +1425,7 @@ _SEND_TARGET_RE = re.compile(r"^\s*((?:wxid|gh|v\d+|wm|wb)_[A-Za-z0-9_-]+|[A-Za-
 def register(ctx) -> None:
     """Plugin entry point — called by the Hermes plugin system."""
     from . import gateway_env  # env -> GatewayConfig bridge (gateway.config_env)
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         target_ref_syntax_fn=regex_groups_parser(_SEND_TARGET_RE, thread_group=False),
         standalone_send=StandaloneSendPolicy(label="Weixin", media=True),
@@ -1439,7 +1441,7 @@ def register(ctx) -> None:
         # Out-of-process send_message/cron; the adapter's own send() chunks (MAX_MESSAGE_LENGTH), so
         # max_message_length stays 0: send_message hands the full text + all media to one native send.
         standalone_sender_fn=_standalone_send, max_message_length=0, emoji="💬", allow_update_command=True,
-        platform_hint=_PLATFORM_HINT,
+        **reply_capabilities(WeixinAdapter), platform_hint=_PLATFORM_HINT,
         display_tier="low",
         env_overrides=gateway_env.ENV_OVERRIDES,
         env_enable_credentials=gateway_env.ENV_ENABLE_CREDENTIALS, **gateway_env.AUTHZ,

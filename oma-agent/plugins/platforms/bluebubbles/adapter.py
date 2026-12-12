@@ -121,6 +121,7 @@ def _is_voice_attachment(att: dict[str, Any]) -> bool:
 
 
 class BlueBubblesAdapter(BasePlatformAdapter):
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
     # Answers /p/<profile>/... on the default listener for a served secondary (shared_ingress).
     serves_profile_prefix: bool = True
     platform = Platform.BLUEBUBBLES
@@ -753,6 +754,7 @@ _PLATFORM_HINT = (
 def register(ctx) -> None:
     """Plugin entry point — called by the Hermes plugin system."""
     from . import gateway_env  # env -> GatewayConfig bridge (gateway.config_env)
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         name="bluebubbles", label="BlueBubbles (iMessage)", adapter_factory=BlueBubblesAdapter,
         dashboard_description="Use Hermes through iMessage via a BlueBubbles server.",
@@ -767,7 +769,7 @@ def register(ctx) -> None:
         # 0 = send_message does not pre-chunk: the adapter's send() splits per paragraph and
         # truncates itself (MAX_MESSAGE_LENGTH), exactly as the former core sender did.
         max_message_length=0, pii_safe=True, emoji="💬", allow_update_command=True,
-        platform_hint=_PLATFORM_HINT,
+        **reply_capabilities(BlueBubblesAdapter), platform_hint=_PLATFORM_HINT,
         display_tier="low",
         env_overrides=gateway_env.ENV_OVERRIDES,
         env_enable_credentials=gateway_env.ENV_ENABLE_CREDENTIALS, **gateway_env.AUTHZ,

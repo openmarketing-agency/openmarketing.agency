@@ -6,8 +6,9 @@ wire format and must stay byte-identical.
 
 from __future__ import annotations
 
+import html
 import re
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, Optional
 
 # Invisible Unicode codepoints that render as tofu (□) in Google Chat's
 # restricted font stack: ZWS/ZWNJ/ZWJ, bidi marks, word joiner, BOM and
@@ -188,3 +189,32 @@ def card_spec_to_cards_v2(card_spec: dict[str, Any]) -> dict[str, Any]:
     if header:
         card["header"] = _header_to_chat(header)
     return {"cardId": str(card_spec.get("card_id") or "hermes-card"), "card": card}
+
+
+# Reply buttons (``gateway.reply_buttons``). Each button carries its full label and the reply's session thread, so
+# a click needs nothing kept in memory. Add-ons that extend Chat get no function name with a click, so the label's
+# parameter key is what marks a reply button.
+REPLY_BUTTON_FUNCTION = "rb"
+REPLY_BUTTON_LABEL = "rb_label"
+REPLY_BUTTON_THREAD = "rb_thread"
+_REPLY_BUTTONS_CARD_ID = "reply-buttons"
+
+
+def _shown_label(label: str) -> str:
+    """*label* without the codepoints Chat shows as tofu, as ``format_message`` treats message text."""
+    return _INVISIBLE_RE.sub("", label).strip() or label
+
+
+def reply_buttons_card(labels: list[str], thread_id: Optional[str] = None) -> dict[str, Any]:
+    """A card with one button per label, for the last message of a reply."""
+    thread = {REPLY_BUTTON_THREAD: thread_id} if thread_id else {}
+    buttons = [{"text": _shown_label(label), "action": REPLY_BUTTON_FUNCTION,
+                "parameters": {REPLY_BUTTON_LABEL: label, **thread}} for label in labels]
+    return card_spec_to_cards_v2({"card_id": _REPLY_BUTTONS_CARD_ID,
+                                  "sections": [{"widgets": [{"type": "buttons", "buttons": buttons}]}]})
+
+
+def used_reply_buttons_card(label: str) -> dict[str, Any]:
+    """The reply-buttons card after a tap: "— <label>" in place of its buttons. The text widget renders HTML."""
+    text = "— " + html.escape(_shown_label(label), quote=False)
+    return {"cardId": _REPLY_BUTTONS_CARD_ID, "card": {"sections": [{"widgets": [{"textParagraph": {"text": text}}]}]}}

@@ -61,7 +61,7 @@ from gateway.platforms.base import (
     describe_proxy_error, env_proxy_for_redaction)
 from gateway.platforms.base_exec_approval import approval_timeout_seconds, format_approval_deadline_line
 from agent.i18n import t
-from gateway.platforms.event import MessageEvent, MessageType
+from gateway.platforms.event import MessageEvent, MessageType, SessionSource
 from gateway.platforms._shared import (
     coerce_port, extra_or_secret as _extra_or_secret, get_scoped_secret as _get_scoped_secret,
     request_never_left, seed_extra_from_env as _seed_extra_from_env, send_error
@@ -334,6 +334,9 @@ _APPROVAL_LABEL_KEYS = {
     "once": "platform.teams.approval.resolved_once", "session": "platform.teams.approval.resolved_session",
     "always": "platform.teams.approval.resolved_always", "deny": "platform.teams.approval.resolved_deny",
 }
+# Reply buttons (``attach_reply_buttons``): each button's data carries its full label under this key, which no
+# approval card uses, so a tap needs nothing kept in memory.
+_REPLY_BUTTON_KEY = "rb"
 
 
 def _approval_body(cmd: str, desc: str, *, always: bool = False) -> list:
@@ -349,6 +352,7 @@ def _approval_body(cmd: str, desc: str, *, always: bool = False) -> list:
 
 class TeamsAdapter(BasePlatformAdapter):
     """Microsoft Teams adapter using the microsoft-teams-apps SDK."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
     # Answers /p/<profile>/... on the default listener for a served secondary (shared_ingress).
     serves_profile_prefix: bool = True
 
@@ -521,16 +525,7 @@ class TeamsAdapter(BasePlatformAdapter):
                 return
         if "<at>" in text:  # strip the <at>BotName</at> tags Teams prepends for @mentions
             text = re.sub(r"<at>[^<]*</at>\s*", "", text).strip()
-        from_account = activity.from_
-        user_id = getattr(from_account, "aad_object_id", None) or getattr(from_account, "id", "")
-        source = self.build_source(
-            chat_id=conv.id,
-            chat_name=getattr(conv, "name", None) or "",
-            chat_type=_CHAT_TYPES.get(getattr(conv, "conversation_type", None) or "", "dm"),
-            user_id=str(user_id),
-            user_name=getattr(from_account, "name", None) or "",
-            guild_id=getattr(conv, "tenant_id", None) or self._tenant_id,
-            message_id=msg_id)
+        source = self._source_of(activity)
         # The fetch spends the bot's token and disk on a sender-chosen file: only the gateway's explicit True
         # permits it. The message still dispatches so the runner applies denial/pairing.
         attachments = getattr(activity, "attachments", None) or []
@@ -542,6 +537,20 @@ class TeamsAdapter(BasePlatformAdapter):
         await self.handle_message(MessageEvent(
             text=text, source=source, message_type=msg_type, message_id=msg_id,
             media_urls=[path for path, _, _ in media], media_types=[mt for _, mt, _ in media]))
+
+    def _source_of(self, activity: Any) -> SessionSource:
+        """The session source of an inbound activity, a message or a card tap: its sender in its conversation (a
+        channel thread is part of the conversation id), so a tap lands in the sender's session as a message does."""
+        conv, from_account = activity.conversation, activity.from_
+        user_id = getattr(from_account, "aad_object_id", None) or getattr(from_account, "id", "")
+        return self.build_source(
+            chat_id=conv.id,
+            chat_name=getattr(conv, "name", None) or "",
+            chat_type=_CHAT_TYPES.get(getattr(conv, "conversation_type", None) or "", "dm"),
+            user_id=str(user_id),
+            user_name=getattr(from_account, "name", None) or "",
+            guild_id=getattr(conv, "tenant_id", None) or self._tenant_id,
+            message_id=getattr(activity, "id", None))
 
     @staticmethod
     def _activity_mentions_bot(activity: Any, bot_ids: set, text: str) -> bool:
@@ -617,10 +626,11 @@ class TeamsAdapter(BasePlatformAdapter):
         return await self._send_via_conv_ref(chat_id, MessageActivityInput().add_card(card), card)
 
     async def _send_via_conv_ref(self, chat_id: str, activity: Any, fallback: Any) -> Any:
-        """Send ``activity`` through the cached ConversationReference, else ``App.send(fallback)``."""
+        """Send ``activity`` to the service URL of the chat's cached ConversationReference (the region that serves
+        the conversation), else ``App.send(fallback)``. ``App.send`` is the SDK's only proactive send."""
         conv_ref = self._conv_refs.get(chat_id)
         if conv_ref:
-            result = await self._app.activity_sender.send(activity, conv_ref)
+            result = await self._app.send(chat_id, activity, service_url=getattr(conv_ref, "service_url", None))
         else:
             result = await self._app.send(chat_id, fallback)
         self._remember_sent(result)
@@ -644,9 +654,11 @@ class TeamsAdapter(BasePlatformAdapter):
     async def _on_card_action(
         self, ctx: ActivityContext[AdaptiveCardInvokeActivity]
     ) -> InvokeResponse[AdaptiveCardActionMessageResponse]:
+        data = ctx.activity.value.action.data or {}
+        if isinstance(data, dict) and _REPLY_BUTTON_KEY in data:
+            return await self._on_reply_button(ctx, data[_REPLY_BUTTON_KEY])
         from tools.approval import has_blocking_approval, resolve_gateway_approval_card
 
-        data = ctx.activity.value.action.data or {}
         hermes_action = data.get("hermes_action", "")
         session_key = data.get("session_key", "")
         if not hermes_action or not session_key:
@@ -671,6 +683,23 @@ class TeamsAdapter(BasePlatformAdapter):
         body = _approval_body(cmd, desc)
         body.append(TextBlock(text=t(_APPROVAL_LABEL_KEYS[choice]), wrap=True, weight="Bolder"))
         return self._invoke_card(body)
+
+    async def _on_reply_button(
+        self, ctx: ActivityContext[AdaptiveCardInvokeActivity], label: Any
+    ) -> InvokeResponse[AdaptiveCardActionMessageResponse]:
+        """A tapped reply button (``attach_reply_buttons``): its label becomes the tapper's next message, a reply to
+        the card, and the card shows "— <label>" in place of its buttons. The approval cards' gate runs first, so a
+        refused tap keeps the buttons; ``handle_message`` then checks the tapper as it checks a typed message."""
+        if not isinstance(label, str) or not label.strip():
+            return self._invoke_message(t("platform.teams.approval.unknown_action"))
+        activity = ctx.activity
+        if denied := self._card_action_denied(activity.from_):
+            return self._invoke_message(denied)
+        source = self._source_of(activity)
+        self._conv_refs[source.chat_id] = ctx.conversation_ref  # as for a message: later cards use its service URL
+        await self.handle_message(self.reply_button_event(
+            source, label, tapped_message_id=getattr(activity, "reply_to_id", None), tap_id=getattr(activity, "id", None)))
+        return self._invoke_card([TextBlock(text=f"— {label}", wrap=True)])
 
     @staticmethod
     def _card_action_denied(from_account: Any) -> Optional[str]:
@@ -731,6 +760,17 @@ class TeamsAdapter(BasePlatformAdapter):
         except Exception as e:
             logger.error("[teams] send_exec_approval failed: %s", (shown := describe_proxy_error(e, env_proxy_for_redaction(*_TEAMS_SDK_URLS))) or e, exc_info=not shown)
             return SendResult(success=False, error=shown or str(e), retryable=True)
+
+    async def attach_reply_buttons(self, chat_id: str, result: SendResult, labels: list[str],
+                                   metadata: Optional[dict[str, Any]] = None) -> None:
+        """Show ``labels`` as buttons on a small card sent right after the reply (see ``gateway.reply_buttons``).
+        A card of its own, as the approval prompt: a tap answers with a new card that Teams shows in its place
+        (``_on_reply_button``), and the reply stays as sent. The thread is part of ``chat_id``, so *metadata* adds
+        nothing. Raises when the card cannot go out."""
+        if not self._app:
+            raise RuntimeError("Teams app not initialized")
+        await self._send_card(chat_id, AdaptiveCard().with_version("1.4").with_actions([
+            ExecuteAction(title=label, verb="hermes_reply", data={_REPLY_BUTTON_KEY: label}) for label in labels]))
 
     async def send(
         self, chat_id: str, content: str, reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None
@@ -864,6 +904,7 @@ def _install_hint() -> str:
 
 
 def register(ctx) -> None:
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         name="teams", label="Microsoft Teams", adapter_factory=lambda cfg: TeamsAdapter(cfg),
         dashboard_description="Connect Hermes to Microsoft Teams chats via the Bot Framework.",
@@ -879,7 +920,7 @@ def register(ctx) -> None:
         allowed_users_env="TEAMS_ALLOWED_USERS", allow_all_env="TEAMS_ALLOW_ALL_USERS",
         max_message_length=28000,  # Teams supports up to ~28 KB per message
         emoji="💼", allow_update_command=True,
-        platform_hint=(
+        **reply_capabilities(TeamsAdapter), platform_hint=(
             "You are chatting via Microsoft Teams. Teams renders a subset of "
             "markdown — bold (**text**), italic (*text*), and inline code "
             "(`code`) work, but complex tables or raw HTML do not. Keep "

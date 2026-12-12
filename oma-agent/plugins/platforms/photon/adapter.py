@@ -675,6 +675,7 @@ def _guess_mime(path: str) -> Optional[str]:
 
 class PhotonAdapter(BasePlatformAdapter):
     """Bidirectional bridge to Photon Spectrum via the Node spectrum-ts sidecar."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
 
     MAX_MESSAGE_LENGTH = _MAX_MESSAGE_LENGTH
     SUPPORTS_MESSAGE_EDITING = False  # no edit API: streaming must not leave a stale cursor (▉)
@@ -1833,6 +1834,7 @@ _SEND_DM_GUID_RE = re.compile(r"^any;-;\+\d{6,}$")  # mirrors PhotonAdapter._DM_
 def register(ctx) -> None:
     """Called by the Hermes plugin loader at startup."""
     from . import cli as _cli  # local: avoid argparse work at module load
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         # DM GUIDs are adapter-native ids (mirrors the react handler).
         target_ref_syntax_fn=regex_stripped_parser(_SEND_DM_GUID_RE),
@@ -1853,7 +1855,7 @@ def register(ctx) -> None:
         allow_update_command=True,
         # Grounded in spectrum-ts markdownToIMessageText + sidecar send-format.mjs: headings -> bold, tables ->
         # "a | b" rows, code -> Unicode math-monospace; any message containing a URL is stripped to plain text.
-        platform_hint=(
+        **reply_capabilities(PhotonAdapter), platform_hint=(
             "You are texting via iMessage (Photon). Write like a person texting: short and conversational, "
             "answer first, no preamble or recap. Markdown mostly does not survive here: any message containing "
             "a link is sent as plain text with all formatting stripped, headings flatten to bold, tables to "

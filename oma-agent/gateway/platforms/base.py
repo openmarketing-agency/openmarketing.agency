@@ -4191,6 +4191,23 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
             await self.gateway_runner._clear_durable_active_turn(event)
         getattr(event, "_gateway_marker_released", asyncio.Event()).set()
 
+    def reply_button_event(self, source: SessionSource, label: str, *, tapped_message_id: Optional[str] = None,
+                           tapped_text: Optional[str] = None, tap_id: Optional[str] = None,
+                           like: Optional[MessageEvent] = None) -> MessageEvent:
+        """A tapped reply button (``attach_reply_buttons``) as the tapper's next message: its label, a reply to the
+        message that carried the button, answered without quoting it. *source* is the tapper in that chat; *tap_id*
+        names this tap (default: the tapped message); *like* is an event the platform built for that chat, whose
+        channel settings (channel prompt, skills) carry over. Send it through ``handle_message``, which checks that
+        the tapper may talk to the agent."""
+        from datetime import UTC, datetime
+
+        fields = dict(
+            text=label, message_type=MessageType.TEXT, source=source, user_id=source.user_id,
+            user_name=source.user_name, raw_message=None, message_id=tap_id or tapped_message_id,
+            reply_to_message_id=tapped_message_id, reply_to_text=tapped_text or None, reply_to_is_own_message=True,
+            reply_anchor_override="", reply_expected=True, edit_revision=None, timestamp=datetime.now(UTC))
+        return dataclasses.replace(like, **fields) if like is not None else MessageEvent(**fields)
+
     async def _send_final_text(
         self, event: MessageEvent, session_key: str, text_content: str, metadata: dict[str, Any],
         is_ephemeral_response: bool, ephemeral_ttl: int, record_delivery: Callable,
@@ -4204,9 +4221,15 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         attach = getattr(delivery_adapter, "attach_reply_buttons", None)
         if buttons and callable(attach) and getattr(result, "success", False):
             try:  # the reply landed; its buttons are a convenience on top
-                await attach(event.source.chat_id, result, list(buttons))
+                await attach(event.source.chat_id, result, list(buttons), metadata=metadata)
             except Exception:
                 logger.warning("[%s] Could not add reply buttons for %s", self.name, event.source.chat_id, exc_info=True)
+                try:  # the person still gets the options, as a chat without buttons shows them, answering what the
+                    # reply answered (QQ, for one, limits messages that answer nothing)
+                    await delivery_adapter.send(event.source.chat_id, reply_buttons.as_text(buttons),
+                                                reply_to=_reply_anchor_for_event(event), metadata=metadata)
+                except Exception:
+                    logger.warning("[%s] Could not send the reply's options to %s", self.name, event.source.chat_id)
         if getattr(delivery_adapter, "sends_draft_pictures", False) and getattr(result, "success", False) \
                 and draft_pictures.linked(text_content):
             # Drawing an email takes a few seconds: the turn finishes without waiting for its picture.

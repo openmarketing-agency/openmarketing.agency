@@ -10,6 +10,12 @@ from __future__ import annotations
 import re
 
 MAX_BUTTONS = 4
+# For the chat prompt of platforms that show the line as buttons (PlatformEntry.reply_buttons).
+PROMPT_NOTE = (
+    "To offer next steps, end a message with one line such as [[buttons: ✅ Approve #8 | 👀 Review #8]]: up to four "
+    "short labels, each led by an emoji. They show as buttons under the message, and a tap sends you its label as "
+    "the person's next message, however much later they tap."
+)
 MAX_LABEL = 40  # characters; a longer label is cut
 
 _LINE = re.compile(r"^[ \t]*\[\[buttons:([^\]\n]*)\]\][ \t]*(?:\r?\n|$)", re.IGNORECASE | re.MULTILINE)

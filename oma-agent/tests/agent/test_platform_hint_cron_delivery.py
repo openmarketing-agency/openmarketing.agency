@@ -12,6 +12,7 @@ import pytest
 
 from agent.prompt_builder import PLATFORM_HINTS
 from agent.system_prompt import platform_hint
+from gateway import draft_pictures, reply_buttons
 from gateway.platform_registry import platform_registry
 from gateway.session_context import _VAR_MAP
 from hermes_cli.plugins import discover_plugins
@@ -43,6 +44,17 @@ def test_cron_agent_gets_delivery_channel_hint_with_its_override(deliver_to):
 
 
 def test_delivery_target_only_applies_to_cron_agents(deliver_to):
-    assert platform_hint(_agent("telegram")) == platform_registry.get("telegram").platform_hint
+    telegram = platform_registry.get("telegram")
+    assert platform_hint(_agent("telegram")) == " ".join(
+        [telegram.platform_hint, reply_buttons.PROMPT_NOTE, draft_pictures.PROMPT_NOTE])
     _VAR_MAP["HERMES_CRON_AUTO_DELIVER_PLATFORM"].set("")
     assert platform_hint(_agent("cron")) == PLATFORM_HINTS["cron"]
+
+
+def test_reply_notes_stay_with_the_chat_not_its_cron_deliveries(deliver_to):
+    """A delivered cron report shows a buttons line as plain text, so only the chat's own prompt has the notes."""
+    _VAR_MAP["HERMES_CRON_AUTO_DELIVER_PLATFORM"].set("telegram")
+    delivered = platform_hint(_agent("cron"))
+    assert "Delivery destination (telegram): You are on Telegram." in delivered
+    assert reply_buttons.PROMPT_NOTE not in delivered and draft_pictures.PROMPT_NOTE not in delivered
+    assert reply_buttons.PROMPT_NOTE in platform_hint(_agent("telegram"))

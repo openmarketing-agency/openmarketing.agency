@@ -534,12 +534,32 @@ def _cron_delivery_hint(agent: Any) -> str:
     return f"Delivery destination ({deliver_key}): {hint}" if hint else ""
 
 
+def _reply_notes(platform_key: str) -> list[str]:
+    """Notes on what the chat shows beyond text (``PlatformEntry.reply_buttons`` / ``draft_pictures``). Only the
+    chat's own prompt gets them: a cron job's delivery shows a buttons line as plain text."""
+    try:
+        from gateway.platform_registry import platform_registry
+        entry = platform_registry.get(platform_key) if platform_key else None
+        notes = []
+        if entry is not None and entry.reply_buttons:
+            from gateway.reply_buttons import PROMPT_NOTE as buttons_note
+            notes.append(buttons_note)
+        if entry is not None and entry.draft_pictures:
+            from gateway.draft_pictures import PROMPT_NOTE as pictures_note
+            notes.append(pictures_note)
+        return notes
+    except Exception:
+        return []
+
+
 def platform_hint(agent: Any) -> str:
     """Built-in/plugin platform hint + Telegram rich-messages opt-in + config
-    override + desktop TUI clarifier; cron agents also carry their delivery channel's hint."""
+    override + reply notes + desktop TUI clarifier; cron agents also carry their delivery channel's hint."""
     platform_key = (agent.platform or "").lower().strip()
     _effective_hint = _resolve_platform_hint(
         agent, platform_key, _default_platform_hint(platform_key, getattr(agent, "valid_tool_names", ())))
+    if _effective_hint and (_notes := _reply_notes(platform_key)):
+        _effective_hint = " ".join([_effective_hint.rstrip(), *_notes])
     if platform_key == "tui" and _effective_hint:
         _effective_hint = _tui_embedded_pane_clarifier(_effective_hint)
     if platform_key == "cron":

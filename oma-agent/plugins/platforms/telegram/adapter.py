@@ -3793,12 +3793,14 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         """2-per-row layout keeps labels readable on mobile (a 4-button row truncates)."""
         return [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
 
-    async def attach_reply_buttons(self, chat_id: str, result: SendResult, labels: list[str]) -> None:
-        """Show ``labels`` as buttons under the last message of a sent reply (see ``gateway.reply_buttons``)."""
+    async def attach_reply_buttons(self, chat_id: str, result: SendResult, labels: list[str],
+                                   metadata: Optional[dict[str, Any]] = None) -> None:
+        """Show ``labels`` as buttons under the last message of a sent reply (see ``gateway.reply_buttons``);
+        *metadata* is the reply's (its thread)."""
         raw = result.raw_response if isinstance(result.raw_response, dict) else {}
         message_id = (raw.get("message_ids") or [result.message_id])[-1]
         if not message_id or not self._bot:
-            return
+            raise RuntimeError("no sent message to put the reply buttons under")
         buttons = [InlineKeyboardButton(label, callback_data=f"rb:{index}") for index, label in enumerate(labels)]
         await _await_with_thread_deadline(
             self._bot.edit_message_reply_markup(
@@ -3824,11 +3826,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         """What the tapper sent: ``label``, as a reply to the tapped message, now."""
         event = self._build_message_event(message, MessageType.TEXT)
         source = dataclasses.replace(event.source, user_id=str(user.id), user_name=user.full_name, is_bot=False)
-        return dataclasses.replace(
-            event, text=label, source=source, raw_message=None, user_id=source.user_id, user_name=source.user_name,
-            reply_to_message_id=str(message.message_id), reply_to_text=message.text or message.caption or None,
-            reply_to_is_own_message=True, reply_anchor_override="", reply_expected=True, edit_revision=None,
-            timestamp=datetime.now(UTC))
+        return self.reply_button_event(source, label, tapped_message_id=str(message.message_id),
+                                       tapped_text=message.text or message.caption, like=event)
 
     async def send_oma_alert(self, chat_id: str, alert: Any, metadata: Optional[dict[str, Any]] = None) -> SendResult:
         """OMA alert with inline buttons (``oma:<action>:<code>``, see ``gateway.oma_alert_actions``)."""
@@ -6710,6 +6709,7 @@ def register(ctx) -> None:
     from .dashboard_card import DASHBOARD_CARD
     from .standalone import standalone_send
     from . import gateway_env  # env -> GatewayConfig bridge (gateway.config_env)
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         name="telegram", label="Telegram", adapter_factory=_build_adapter, check_fn=telegram_deps_present,
         **DASHBOARD_CARD,
@@ -6717,7 +6717,7 @@ def register(ctx) -> None:
         install_hint=t("platform.telegram.install_hint"), setup_fn=interactive_setup, apply_yaml_config_fn=_apply_yaml_config, cron_deliver_env_var="TELEGRAM_HOME_CHANNEL",
         standalone_sender_fn=standalone_send, max_message_length=4096, emoji="✈️", allow_update_command=True,
         platform_hint=PLATFORM_HINT, platform_hint_tool_notes=PLATFORM_HINT_TOOL_NOTES,
-        display_tier="high",
+        **reply_capabilities(TelegramAdapter), display_tier="high",
         # Mobile inbox: quiet tool_progress / busy-ack, but keep interim commentary and heartbeats.
         display_overrides={"tool_progress": "off", "busy_ack_detail": False},
         target_ref_syntax_fn=parse_send_target,

@@ -28,6 +28,11 @@ from utils import atomic_json_write
 
 logger = logging.getLogger(__name__)
 
+# For the chat prompt of platforms that send the pictures (PlatformEntry.draft_pictures).
+PROMPT_NOTE = (
+    "Link each draft that waits for approval to its approval page: its picture then follows your message on its "
+    "own, so don't attach one."
+)
 MAX_DRAFTS = 2  # pictures after one reply
 MAX_PAGES = 8
 PHONE_WIDTH = 390  # CSS px an email is laid out at, as on a phone

@@ -3,8 +3,8 @@
 Inbound: authenticated HTTP callbacks or a Cloud Pub/Sub pull subscription. Outbound:
 Chat REST API (synchronous googleapiclient via ``asyncio.to_thread``). The Pub/Sub
 callback runs on a background thread, so ``handle_message`` is scheduled thread-safely
-onto the loop and never awaited there. Only MESSAGE events reach the agent; membership
-events cache the bot id, card clicks are ACK'd only.
+onto the loop and never awaited there. Only MESSAGE events and reply-button clicks reach
+the agent; membership events cache the bot id, other card clicks are ACK'd only.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import re
 import threading
 import time
 from pathlib import Path as _Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 from urllib.parse import urlparse
 
 from agent.i18n import t
@@ -31,7 +31,10 @@ from gateway.platforms._shared import (
     get_scoped_secret as _get_scoped_secret, seed_extra_from_env as _seed_extra_from_env, send_error
 )
 
-from .cards import card_spec_to_cards_v2, format_message as _format_message
+from .cards import (
+    REPLY_BUTTON_LABEL, REPLY_BUTTON_THREAD, card_spec_to_cards_v2, format_message as _format_message,
+    reply_buttons_card, used_reply_buttons_card,
+)
 
 
 def _adc_would_borrow_foreign_credentials() -> bool:
@@ -387,10 +390,51 @@ def _create_kwargs(chat_id: str, body: dict[str, Any]) -> dict[str, Any]:
     return kwargs
 
 
+class _ReplyButtonTap(NamedTuple):
+    """A click on a reply button (``cards.reply_buttons_card``)."""
+    label: str
+    thread_id: Optional[str]  # the reply's session thread; None in a DM's main flow
+    message: dict[str, Any]  # the message that carries the buttons
+    space: dict[str, Any]
+    user: dict[str, Any]  # the tapper
+    tap_id: Optional[str]  # the message and the click's time: Pub/Sub may deliver a click twice
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _reply_button_tap(envelope: dict[str, Any]) -> Optional[_ReplyButtonTap]:
+    """The reply-button click in *envelope*, else None (other events, other buttons, malformed clicks). Chat apps
+    get ``{"type": "CARD_CLICKED", "action", "common", ...}``; add-ons that extend Chat get
+    ``{"chat": {"buttonClickedPayload", "user", ...}, "commonEventObject": {"parameters"}}``."""
+    chat = _as_dict(envelope.get("chat"))
+    if clicked := _as_dict(chat.get("buttonClickedPayload")):
+        payload, user, event_time = clicked, chat.get("user") or clicked.get("user"), chat.get("eventTime")
+        parameters = dict(_as_dict(_as_dict(envelope.get("commonEventObject")).get("parameters")))
+    elif envelope.get("type") == "CARD_CLICKED":
+        payload, user, event_time = envelope, envelope.get("user"), envelope.get("eventTime")
+        listed = _as_dict(envelope.get("action")).get("parameters")
+        parameters = {p.get("key"): p.get("value") for p in (listed if isinstance(listed, list) else ())
+                      if isinstance(p, dict)}
+        parameters.update(_as_dict(_as_dict(envelope.get("common")).get("parameters")))
+    else:
+        return None
+    message, user = _as_dict(payload.get("message")), _as_dict(user)
+    space = _as_dict(payload.get("space")) or _as_dict(message.get("space"))
+    label = str(parameters.get(REPLY_BUTTON_LABEL) or "").strip()
+    if not (label and message.get("name") and space.get("name") and user) or user.get("type") == "BOT":
+        return None
+    thread_id = str(parameters.get(REPLY_BUTTON_THREAD) or "").strip() or None
+    tap_id = f"{message['name']}#tap-{event_time}" if event_time else None
+    return _ReplyButtonTap(label, thread_id, message, space, user, tap_id)
+
+
 class GoogleChatAdapter(BasePlatformAdapter):
     """Google Chat bot adapter: Pub/Sub pull (or HTTP callbacks) + Chat REST API. Env vars
     are documented in gateway/config.py (GOOGLE_CHAT_PROJECT_ID, GOOGLE_CHAT_SUBSCRIPTION_NAME,
     GOOGLE_CHAT_SERVICE_ACCOUNT_JSON + optional allowlist/home-channel/flow-control keys)."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
 
     MAX_MESSAGE_LENGTH = _MAX_TEXT_LENGTH
     # Pub/Sub supervisor configuration.
@@ -847,7 +891,10 @@ class GoogleChatAdapter(BasePlatformAdapter):
                 dump = "<redact filter unavailable>"
             logger.debug("[GoogleChat] RAW envelope (redacted): %s", dump[:2000])
         try:
-            if "membership" in ce_type or "MEMBERSHIP" in ce_type:
+            # A click is told by its shape, whatever its ce-type: a reply button's goes to the agent.
+            if (tap := _reply_button_tap(envelope)) is not None:
+                self._submit_on_loop(self._handle_reply_button_tap(tap))
+            elif "membership" in ce_type or "MEMBERSHIP" in ce_type:
                 mpl = (envelope.get("chat") or {}).get("membershipPayload") or {}
                 space = mpl.get("space") or {}
                 if "created" in ce_type:
@@ -873,6 +920,14 @@ class GoogleChatAdapter(BasePlatformAdapter):
 
     async def dispatch_http_event(self, envelope: dict[str, Any]) -> dict[str, Any]:
         from gateway.parked_route_refusal import ParkedRouteRefused, retryable_ingress
+        if (tap := _reply_button_tap(envelope)) is not None:
+            # Answered like a message: a parked route is retried by Google, so the click's claim is released.
+            with retryable_ingress() as scope:
+                await self._handle_reply_button_tap(tap)
+            if scope.refused:
+                self._dedup.discard(tap.tap_id or "")
+                raise ParkedRouteRefused()
+            return {}
         prepared = self._prepare_inbound(envelope)
         if prepared is None:
             return {}
@@ -1153,6 +1208,59 @@ class GoogleChatAdapter(BasePlatformAdapter):
         except Exception as exc:  # the traceback repeats the text _exc_text hides
             logger.debug("[GoogleChat] send_card failed", exc_info=not _proxy_error(exc))
             return SendResult(success=False, error=_exc_text(exc), retryable=_is_retryable_error(exc))
+
+    async def attach_reply_buttons(self, chat_id: str, result: SendResult, labels: list[str],
+                                   metadata: Optional[dict[str, Any]] = None) -> None:
+        """Show ``labels`` as buttons on the last message of a sent reply (see ``gateway.reply_buttons``). The
+        patch names only ``cardsV2``, so the reply's text stays as sent. Each button carries its full label and
+        the reply's session thread (from *metadata*), so a tap needs only its click, after a restart too."""
+        if not result.message_id:
+            raise RuntimeError("no sent message to put the reply buttons on")
+        thread_id = (metadata or {}).get("thread_id")
+        card = reply_buttons_card(labels, str(thread_id) if thread_id else None)
+        await self._patch_message(result.message_id, {"cardsV2": [card]})
+
+    async def _handle_reply_button_tap(self, tap: _ReplyButtonTap) -> None:
+        """A reply button's click: its buttons give way to "— <label>", then the full label goes to the agent as
+        the tapper's next message. A tapper the gateway refuses leaves the buttons for someone it admits, and
+        ``handle_message`` refuses the tap as it refuses their typed messages."""
+        if self._dedup.is_duplicate(tap.tap_id or ""):
+            return
+        try:
+            event = self._reply_button_event(tap)
+            source = event.source
+            if self._is_sender_authorized(
+                    source.user_id, source.chat_type, source.chat_id, thread_id=source.thread_id) is not False:
+                try:
+                    await self._patch_message(tap.message["name"], {"cardsV2": [used_reply_buttons_card(tap.label)]})
+                except Exception as exc:  # the tap still counts; only its buttons stay
+                    logger.warning("[GoogleChat] Could not mark reply buttons used: %s", _exc_text(exc))
+            await self.handle_message(event)
+        except Exception:
+            logger.exception("[GoogleChat] Reply button tap failed")
+
+    def _reply_button_event(self, tap: _ReplyButtonTap) -> MessageEvent:
+        """What the tapper sent, with the source ``_build_message_event`` gives a typed message there. The thread
+        is the reply's session thread, so the tap lands in the session the reply came from; in a DM's main flow
+        that is none, and the answer goes top-level as it would after a typed message."""
+        space, user = tap.space, tap.user
+        space_name = space["name"]
+        space_type = (space.get("type") or space.get("spaceType") or "").upper()
+        chat_type = "dm" if space_type in {"DIRECT_MESSAGE", "DM"} else "group"
+        sender_name, sender_email = user.get("name") or "", user.get("email") or ""
+        if sender_email:
+            self._last_sender_by_chat[space_name] = sender_email.strip().lower()
+        if tap.thread_id:
+            self._last_inbound_thread[space_name] = tap.thread_id
+        elif chat_type == "dm":
+            self._last_inbound_thread.pop(space_name, None)
+        source = self.build_source(
+            chat_id=space_name, chat_name=space.get("displayName") or space_name, chat_type=chat_type,
+            user_id=(sender_email or sender_name), user_name=user.get("displayName") or sender_email or sender_name,
+            thread_id=tap.thread_id, user_id_alt=(sender_name or None), message_id=tap.tap_id,
+        )
+        return self.reply_button_event(source, tap.label, tapped_message_id=tap.message["name"],
+                                       tapped_text=tap.message.get("text"), tap_id=tap.tap_id)
 
     async def send_clarify(
         self, chat_id: str, question: str, choices: Optional[list], clarify_id: str, session_key: str,
@@ -1797,6 +1905,7 @@ async def _standalone_send(
 
 def register(ctx) -> None:
     """Plugin entry point: registers the ``google_chat`` adapter with the platform registry."""
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         name="google_chat",
         dashboard_description="Connect OMA to Google Chat via Cloud Pub/Sub.",
@@ -1819,18 +1928,17 @@ def register(ctx) -> None:
         max_message_length=4000,
         emoji="💬",
         allow_update_command=True,
-        platform_hint=(
+        **reply_capabilities(GoogleChatAdapter), platform_hint=(
             "You are on Google Chat. Limited markdown subset is rendered: *bold*, _italic_, ~strike~, `code`. "
             "No headings or lists. Message size limit: 4000 characters; longer responses are split across multiple "
             "messages. You are in a space (DM or group). Images render inline; audio, video, and document attachments "
             "render as download cards (no native voice/video UI). To send files, include MEDIA:/absolute/path/to/file "
             "in your response. Native file attachments require the user to run /setup-files once in their own DM — "
-            "until they do, file requests fall back to a text notice with the host path. Do NOT generate interactive "
-            "Card v2 buttons — Google Chat interactivity is not yet supported by this gateway; ask for typed "
-            "confirmations instead. While you are generating a response, an 'OMA is thinking…' marker message "
-            "appears in the space and is deleted once your response is ready. You do NOT have access to Google "
-            "Chat-specific APIs — you cannot search space history, list space members, or manage spaces. Do not "
-            "promise to perform these actions; explain that you can only read messages sent directly to you and "
-            "respond in the same space/thread."
+            "until they do, file requests fall back to a text notice with the host path. Never write Card v2 JSON "
+            "or other card markup yourself: it shows as raw text. While you are generating a response, an 'OMA is "
+            "thinking…' marker message appears in the space and is deleted once your response is ready. You do NOT "
+            "have access to Google Chat-specific APIs — you cannot search space history, list space members, or "
+            "manage spaces. Do not promise to perform these actions; explain that you can only read messages sent "
+            "directly to you and respond in the same space/thread."
         ),
     )

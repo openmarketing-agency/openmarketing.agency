@@ -93,6 +93,11 @@ class PlatformEntry:
     # ``{tool_name: sentence}`` appended to ``platform_hint`` only when the session's toolset (fixed at
     # prompt build) has that tool, so the hint never recommends a tool cron or the profile disabled.
     platform_hint_tool_notes: dict = field(default_factory=dict)
+    # What a chat shows beyond text, for the chat prompt's notes: a reply's ``[[buttons: …]]`` line as buttons
+    # (gateway/reply_buttons.py) and a linked draft's picture after the reply (gateway/draft_pictures.py).
+    # Set them with ``**reply_capabilities(AdapterClass)``, so they follow the adapter.
+    reply_buttons: bool = False
+    draft_pictures: bool = False
     # ``() -> Optional[dict]`` of ``extra`` fields to seed when auto-enabled from env; runs in
     # ``_apply_env_overrides`` BEFORE adapter construction so ``gateway status`` sees it.
     env_enablement_fn: Optional[Callable[[], Optional[dict]]] = None
@@ -186,6 +191,13 @@ class PlatformEntry:
     # Env names whose presence drives that enable, cited by the explicit-disable WARNING and used by
     # ``hermes_cli.profile_channels`` as the platform's credential set; () = none declared.
     env_enable_credentials: tuple = ()
+
+
+def reply_capabilities(adapter_class: type) -> dict[str, bool]:
+    """``PlatformEntry`` flags for what *adapter_class* shows beyond text: buttons where it has
+    ``attach_reply_buttons``, draft pictures where it sets ``sends_draft_pictures``."""
+    return {"reply_buttons": callable(getattr(adapter_class, "attach_reply_buttons", None)),
+            "draft_pictures": bool(getattr(adapter_class, "sends_draft_pictures", False))}
 
 
 def core_ships_platform(name: str) -> bool:

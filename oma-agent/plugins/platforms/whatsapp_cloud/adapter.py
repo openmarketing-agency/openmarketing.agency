@@ -67,6 +67,9 @@ WEBHOOK_MAX_BODY_BYTES = 3 * 1024 * 1024
 # within minutes — 5000 FIFO entries bounds memory and covers that.
 WAMID_DEDUP_CACHE_SIZE = 5000
 INTERACTIVE_STATE_CACHE_SIZE = 1000  # interactive-button state dicts + per-chat last-wamid cache
+# Reply buttons (attach_reply_buttons): the id is this prefix + the full label, so a tap needs no stored state.
+_REPLY_BUTTON_ID_PREFIX = "rb:"
+_REPLY_BUTTONS_BODY = "👉"  # all the text the message that carries them needs
 
 # Meta's hard per-type caps for /media (developers.facebook.com/docs/whatsapp/cloud-api/reference/media);
 # refuse locally instead of round-tripping to Graph just to be rejected.
@@ -113,6 +116,14 @@ def _interactive_inner(raw_message: dict[str, Any]) -> dict[str, Any]:
     """``button_reply`` (type=button) or ``list_reply`` (type=list); both carry id+title."""
     inter = raw_message.get("interactive") or {}
     return inter.get("button_reply") or inter.get("list_reply") or {}
+
+
+def _reply_button_label(raw_message: dict[str, Any]) -> Optional[str]:
+    """The full label in a reply-button tap's id (``rb:<label>``): "" when the id has none, None for any other tap."""
+    button_id = str(_interactive_inner(raw_message).get("id") or "")
+    if not button_id.startswith(_REPLY_BUTTON_ID_PREFIX):
+        return None
+    return button_id.removeprefix(_REPLY_BUTTON_ID_PREFIX).strip()
 
 
 # Inbound message type → body text extractor; media kinds use the caption.
@@ -169,6 +180,7 @@ def check_whatsapp_cloud_requirements() -> bool:
 class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
     """Outbound: Graph ``/<api_version>/<phone_id>/messages``; inbound: aiohttp webhook
     server. The mixin comes first so its ``format_message`` overrides the base one."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
     # Answers /p/<profile>/... on the default listener for a served secondary (shared_ingress).
     serves_profile_prefix: bool = True
 
@@ -570,6 +582,37 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         )
         return await self._send_interactive(chat_id, interactive, metadata, self._slash_confirm_state, confirm_id, session_key)
 
+    @classmethod
+    def _reply_buttons_interactive(cls, labels: list[str]) -> dict[str, Any]:
+        """Up to 3 labels that fit a button title (20 chars) → reply buttons. Otherwise a list (≤10 rows): a row
+        title cuts at 24 chars, and then the full label shows below it. Every id is ``rb:<label>``; a label (≤40
+        chars, ``reply_buttons.MAX_LABEL``) fits the 200-char row id."""
+        ids = [f"{_REPLY_BUTTON_ID_PREFIX}{label}" for label in labels]
+        if len(labels) <= 3 and all(len(label) <= 20 for label in labels):
+            return cls._button_interactive(_REPLY_BUTTONS_BODY, *zip(ids, labels))
+        rows = [{"id": row_id, "title": cls._truncate_button_label(label, limit=24),
+                 **({"description": cls._truncate_button_label(label, limit=72)} if len(label) > 24 else {})}
+                for row_id, label in zip(ids, labels)]
+        return {"type": "list", "body": {"text": _REPLY_BUTTONS_BODY},
+                "action": {"button": cls._truncate_button_label(t("platform.whatsapp.clarify_list_button")),
+                           "sections": [{"rows": rows[:10]}]}}
+
+    async def attach_reply_buttons(self, chat_id: str, result: SendResult, labels: list[str],
+                                   metadata: Optional[dict[str, Any]] = None) -> None:
+        """Show ``labels`` (see ``gateway.reply_buttons``) in one small interactive message right after the reply,
+        because WhatsApp cannot edit a sent message. Raises when Meta refuses it, so the base sends the labels as a
+        plain line. A DM has no threads: *metadata* changes nothing here."""
+        sent = await self._post_message_result(
+            self._outbound_payload(chat_id, "interactive", self._reply_buttons_interactive(labels), None),
+            fail_log="[whatsapp_cloud] reply buttons send failed",
+            reject_log="[whatsapp_cloud] reply buttons rejected (status=%d): %s",
+        )
+        if not sent.success:
+            raise RuntimeError(f"reply buttons not sent: {sent.error}")
+        # A tap quotes the buttons message: index it with the reply's text, so the agent sees what the tap answers.
+        reply_text = await asyncio.to_thread(rich_sent_store.lookup, chat_id, result.message_id)
+        await rich_sent_store.record_async(chat_id, sent.message_id, reply_text)
+
     async def get_chat_info(self, chat_id: str) -> dict[str, Any]:
         # No chat-info endpoint; profile name arrives via webhook contacts[].
         return {"name": chat_id, "type": "dm"}
@@ -883,7 +926,8 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
     async def _dispatch_interactive_reply(self, raw_message: dict[str, Any], contacts_by_waid: dict[str, str]) -> bool:
         """Route an inbound button tap to its resolver (see ``_INTERACTIVE_HANDLERS``). True = claimed.
         False (unknown prefix, no live state, or no waiter) makes the caller fall back to text
-        dispatch with the button title — covers stale taps."""
+        dispatch with the button title — covers stale taps. A reply button (``rb:``) has no
+        resolver: it goes on as a message with the full label from its id."""
         inner = _interactive_inner(raw_message)
         button_id = str(inner.get("id") or "").strip()
         sender_id = str(raw_message.get("from") or "").strip()
@@ -1085,8 +1129,13 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         # resolver unblocks the waiting agent, so don't also start a fresh turn.
         if msg_type_str == "interactive" and await self._dispatch_interactive_reply(raw_message, contacts_by_waid):
             return None
+        # A reply-button tap (``rb:<label>``) is the tapper's next message: the full label, not the cut title.
+        label = _reply_button_label(raw_message) if msg_type_str == "interactive" else None
+        if label == "":
+            logger.info("[whatsapp_cloud] ignoring a reply-button tap without a label (wamid=%s)", raw_message.get("id"))
+            return None
         extract = _BODY_BY_KIND.get(msg_type_str)
-        body = str(extract(raw_message) or "") if extract else ""
+        body = label or (str(extract(raw_message) or "") if extract else "")
         chat_id = sender_id = str(raw_message.get("from") or "").strip()
         sender_name = contacts_by_waid.get(sender_id, "")
         # DMs only: chat_id == sender wa_id. A ``chat`` field marks a group-shaped
@@ -1128,7 +1177,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
                 if path not in media_urls:
                     media_urls.append(path)
                     media_types.append(mime)
-        return MessageEvent(
+        event = MessageEvent(
             text=body, message_type=_MESSAGE_TYPE_BY_KIND.get(msg_type_str, MessageType.TEXT),
             source=self.build_source(
                 chat_id=chat_id, chat_name=sender_name or chat_id, chat_type="dm",
@@ -1138,6 +1187,11 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             reply_to_text=reply_to_text, reply_to_is_own_message=reply_to_is_own,
             media_urls=media_urls, media_types=media_types, media_text_inlined=media_text_inlined,
         )
+        if label:
+            # A reply to the buttons message (``context``), which attach_reply_buttons indexed with the reply's text.
+            return self.reply_button_event(event.source, label, tapped_message_id=reply_to_id,
+                                           tapped_text=reply_to_text, tap_id=wamid, like=event)
+        return event
 
 
 # ---------------------------------------------------------------------------
@@ -1180,6 +1234,7 @@ def register(ctx) -> None:
     ``standalone_sender_fn`` / ``max_message_length``: out-of-process ``send_message`` had no
     WhatsApp Cloud sender in core either, and ``send()`` chunks itself."""
     from . import gateway_env  # env -> GatewayConfig bridge (gateway.config_env)
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         name="whatsapp_cloud", label="WhatsApp Business (Cloud)", adapter_factory=WhatsAppCloudAdapter,
         dashboard_label="WhatsApp Cloud API",
@@ -1190,7 +1245,7 @@ def register(ctx) -> None:
         required_env=["WHATSAPP_CLOUD_PHONE_NUMBER_ID", "WHATSAPP_CLOUD_ACCESS_TOKEN"],
         install_hint="aiohttp/httpx missing — reinstall hermes-agent", setup_fn=_interactive_setup,
         cron_deliver_env_var="WHATSAPP_CLOUD_HOME_CHANNEL", emoji="📱", allow_update_command=False,
-        platform_hint=_PLATFORM_HINT,
+        **reply_capabilities(WhatsAppCloudAdapter), platform_hint=_PLATFORM_HINT,
         # Adapter lacks edit_message; promote once it lands.
         display_tier="low",
         env_overrides=gateway_env.ENV_OVERRIDES,

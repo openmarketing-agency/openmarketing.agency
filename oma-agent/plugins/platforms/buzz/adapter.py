@@ -510,6 +510,7 @@ _ATTACHMENT_KIND_TYPES = {"image": MessageType.PHOTO, "video": MessageType.VIDEO
 
 class BuzzAdapter(BuzzCursorMixin, BasePlatformAdapter):
     """Buzz adapter (WebSocket push with poll fallback) for the BasePlatformAdapter interface."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
 
     serial_receive_loop = True  # WS listener and poll sweep both await each event batch before reading the next
     def __init__(self, config, **kwargs):
@@ -1945,6 +1946,7 @@ def interactive_setup() -> None:
 
 def register(ctx):
     """Plugin entry point: called by the Hermes plugin system."""
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         **_load_sibling("send_targets").SEND_ENTRY_KWARGS,  # send_message target syntax + routing
         name="buzz", label="Buzz", adapter_factory=lambda cfg: BuzzAdapter(cfg), check_fn=check_requirements,
@@ -1955,7 +1957,7 @@ def register(ctx):
         allowed_users_env="BUZZ_ALLOWED_USERS", allow_all_env="BUZZ_ALLOW_ALL_USERS", emoji="🐝",
         pii_safe=False,  # identities are pubkeys, not phone numbers
         allow_update_command=True,
-        platform_hint=(
+        **reply_capabilities(BuzzAdapter), platform_hint=(
             "You are collaborating in a Buzz workspace (Block's Nostr-based "
             "human+agent platform). Markdown IS supported. Users address you "
             "by @-mentioning your name or npub in channels; direct messages "

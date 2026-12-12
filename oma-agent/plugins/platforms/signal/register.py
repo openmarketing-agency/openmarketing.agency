@@ -52,6 +52,7 @@ def _parse_send_target(ref):
 def register(ctx) -> None:
     """Plugin entry point — called by the Hermes plugin system."""
     from . import gateway_env  # env -> GatewayConfig bridge (gateway.config_env)
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         target_ref_syntax_fn=_parse_send_target,
         # Attachments ride the JSON-RPC param on the final chunk.
@@ -70,7 +71,7 @@ def register(ctx) -> None:
         # send_message splits at the adapter's limit through this field.
         standalone_sender_fn=standalone_send, max_message_length=MAX_MESSAGE_LENGTH,
         emoji="📡", pii_safe=True, allow_update_command=True,
-        platform_hint=_PLATFORM_HINT,
+        **reply_capabilities(SignalAdapter), platform_hint=_PLATFORM_HINT,
         display_tier="low",
         env_overrides=gateway_env.ENV_OVERRIDES,
         env_enable_credentials=gateway_env.ENV_ENABLE_CREDENTIALS, **gateway_env.AUTHZ,

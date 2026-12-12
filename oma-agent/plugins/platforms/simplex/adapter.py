@@ -114,6 +114,7 @@ def _send_cmd(chat_id: str, items: list) -> str:
 
 class SimplexAdapter(BasePlatformAdapter):
     """SimpleX Chat adapter using the simplex-chat daemon WebSocket API."""
+    sends_draft_pictures = True  # sends image files natively: drafts' pictures follow replies
 
     MAX_MESSAGE_LENGTH = MAX_MESSAGE_LENGTH
     serial_receive_loop = True  # the WebSocket loop awaits each event before reading the next
@@ -715,6 +716,7 @@ def interactive_setup() -> None:
 
 
 def register(ctx) -> None:
+    from gateway.platform_registry import reply_capabilities
     ctx.register_platform(
         name="simplex", label="SimpleX Chat", adapter_factory=lambda cfg: SimplexAdapter(cfg),
         dashboard_description="Talk to Hermes over SimpleX Chat via a local simplex-chat daemon.",
@@ -727,7 +729,7 @@ def register(ctx) -> None:
         allow_all_env="SIMPLEX_ALLOW_ALL_USERS", max_message_length=MAX_MESSAGE_LENGTH, emoji="🔒",
         pii_safe=True,  # SimpleX uses opaque contact IDs only — nothing to redact
         allow_update_command=True,
-        platform_hint=(
+        **reply_capabilities(SimplexAdapter), platform_hint=(
             "You are chatting via SimpleX Chat, a private decentralised "
             "messenger. Contacts are identified by opaque internal IDs, "
             "not phone numbers or usernames. SimpleX supports standard "
