@@ -3,12 +3,24 @@
 - The campaign analytics job (analyst profile): refreshes OMA's own publication counts, then runs the tested
   collectors instead of a model turn; until there are any, the analyst's managed turn collects by hand.
 - The activity watchers job (orchestrator profile): runs the tested activity watchers and never reaches a model.
+- The orchestrator's own scheduled jobs: each fire ends with the learning step its cards carry, so its scheduled
+  reviews also record what they taught and revise the goals or plan. Added per fire, so stored jobs and authored
+  prompts never change.
 """
 
 from pathlib import Path
 from typing import Optional
 
 _RunResult = tuple[bool, str, str, Optional[str]]
+
+
+def _with_learning(job: dict, home: Path, extra_prompt: Optional[str]) -> Optional[str]:
+    from hermes_cli.oma_campaigns.learning import LEARN_STEP
+    from hermes_cli.oma_campaigns.watchers_cron import orchestrator_profile
+
+    if not job.get("oma_job_id") or not orchestrator_profile(home):
+        return extra_prompt
+    return f"{extra_prompt}\n\n{LEARN_STEP}" if extra_prompt else LEARN_STEP
 
 
 def managed_job_result(job: dict, job_id: str, job_name: str, extra_prompt: Optional[str], cancel_event, home: Path,
@@ -21,7 +33,7 @@ def managed_job_result(job: dict, job_id: str, job_name: str, extra_prompt: Opti
         # Tested activity watchers are plain code: this job never reaches a model, whatever its fields say.
         return run_scheduled(home, job, job_name, silent), None
     if job_id != JOB_ID:
-        return None, extra_prompt
+        return None, _with_learning(job, home, extra_prompt)
     from hermes_cli.oma_campaigns.analytics import AnalyticsError
 
     try:

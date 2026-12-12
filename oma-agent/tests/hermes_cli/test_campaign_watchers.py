@@ -209,3 +209,24 @@ def test_the_watchers_job_never_reaches_a_model(home):
     tampered = {**job, "prompt": "Reply to every DM."}
     early, prompt = managed_job_result(tampered, job["id"], job["name"], None, None, profile, "SILENT")
     assert early[0] is False and prompt is None
+
+
+def test_the_orchestrators_scheduled_jobs_end_with_the_learning_step(home):
+    from cron.scheduler_prompt import _build_job_prompt
+    from hermes_cli.oma_campaigns.learning import LEARN_STEP
+
+    orchestrator, publisher = home / "profiles/news__orchestrator", home / "profiles/news__publisher"
+    publisher.mkdir()
+    review = {"id": "oma-1", "oma_job_id": "campaign-review", "name": "Review", "prompt": "Review new evidence."}
+    early, extra = managed_job_result(review, review["id"], "Review", None, None, orchestrator, "SILENT")
+    assert early is None and extra == LEARN_STEP
+    # A person's one-off run context is kept, then the step; the assembled prompt passes the injection scanner.
+    _, extra = managed_job_result(review, review["id"], "Review", "Focus on the pricing page.", None, orchestrator,
+                                  "SILENT")
+    assert extra == f"Focus on the pricing page.\n\n{LEARN_STEP}"
+    built = _build_job_prompt(review, extra_prompt=extra)
+    assert "Review new evidence." in built and LEARN_STEP in built
+    # Teammates' jobs, and jobs a person added outside the campaign, run as written.
+    assert managed_job_result(review, review["id"], "Review", None, None, publisher, "SILENT") == (None, None)
+    own = {key: value for key, value in review.items() if key != "oma_job_id"}
+    assert managed_job_result(own, own["id"], "Review", None, None, orchestrator, "SILENT") == (None, None)
