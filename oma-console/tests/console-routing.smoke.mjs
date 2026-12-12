@@ -117,7 +117,8 @@ try {
     await setTimeout(100);
   }
   assert.ok(ready, "The console did not start");
-  await assertRedirect("/", "/dashboard");
+  await assertRedirect("/", "/home");
+  await assertRedirect("/home", "/login?next=%2Fhome");
   await assertRedirect("/dashboard", "/login?next=%2Fdashboard");
   await assertRedirect("/tasks", "/login?next=%2Ftasks");
   await assertRedirect("/settings/channels", "/login?next=%2Fsettings%2Fchannels");

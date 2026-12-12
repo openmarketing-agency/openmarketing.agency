@@ -184,6 +184,21 @@ export function HermesChat({
     }
   }, [older, recent, pending, prompt, guidance, live]);
 
+  // A page that is the conversation scrolls itself, not the transcript: bring each new message into view, but leave
+  // the page where it opened, and where a refresh finds it.
+  const agentName = panel?.agentName ?? "oma-agent";
+  const faceSize = panel?.page ? 40 : 28;
+  const shown = messages.length + timeline.items.length + (pending ? 1 : 0);
+  const shownBefore = useRef<number | null>(null);
+  useEffect(() => {
+    if (!panel?.page) return;
+    const before = shownBefore.current;
+    shownBefore.current = shown;
+    if (before === null || shown <= before) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    transcript.current?.lastElementChild?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }, [panel?.page, shown]);
+
   useEffect(() => {
     if (!handle || !status.ready) return;
     let cancelled = false;
@@ -393,7 +408,8 @@ export function HermesChat({
 
   const selectionListed = history.chats.some(({ id }) => id === history.active?.id);
   return (
-    <section className="runtime-chat" aria-labelledby={headingId} aria-busy={navigating || undefined} data-panel={panel ? "" : undefined} data-compact={compact || undefined}>
+    <section className="runtime-chat" aria-labelledby={headingId} aria-busy={navigating || undefined} data-panel={panel ? "" : undefined}
+      data-page={panel?.page ? "" : undefined} data-compact={compact || undefined}>
       {panel ? <header className="chat-page-heading chat-ask-heading">
         {/* Beside the page: the megaphone, the title, four faces and a button to take the page. Taking the page: a big
             title, the whole crew and "Back to overview", as the full-page design draws it. */}
@@ -454,8 +470,8 @@ export function HermesChat({
           )}
           {messages.map(({ id, role, text }) => (
             <div key={id} className={"runtime-message" + (role === "user" ? " from-user" : role === "notification" ? " from-notification" : "")}>
-              {panel && role === "assistant" && <CrewAvatar role="lead" size={28} title="oma-agent" className="runtime-message-face" />}
-              <strong>{role === "user" ? "You" : role === "notification" ? "Hermes notification" : "oma-agent"}</strong><MessageBody text={text} user={role === "user"} />
+              {panel && role === "assistant" && <CrewAvatar role="lead" size={faceSize} title={agentName} className="runtime-message-face" />}
+              <strong>{role === "user" ? "You" : role === "notification" ? "Hermes notification" : agentName}</strong><MessageBody text={text} user={role === "user"} />
             </div>
           ))}
           {pending && messages.findLast(({ role }) => role === "user")?.text !== pending.text &&
@@ -464,8 +480,8 @@ export function HermesChat({
             ? <div key={item.id} className="runtime-message from-user"><strong>You</strong><MessageBody text={item.text} user /></div>
             : item.message && !messages.some(({ text }) => text === item.message) &&
               <div key={item.key} className="runtime-message">
-                {panel && <CrewAvatar role="lead" size={28} title="oma-agent" className="runtime-message-face" />}
-                <strong>oma-agent</strong><ChatMessageText text={item.message} markdown /></div>)}
+                {panel && <CrewAvatar role="lead" size={faceSize} title={agentName} className="runtime-message-face" />}
+                <strong>{agentName}</strong><ChatMessageText text={item.message} markdown /></div>)}
           {live?.children.map(({ id, status, label }) => <div key={id} className="runtime-message from-notification">
             <strong>Subagent {status}</strong>{label && <p>{label}</p>}
           </div>)}
@@ -508,6 +524,8 @@ export function HermesChat({
             <Pencil size={13} aria-hidden="true" /> Editing <strong>{editing.label}</strong>
             <button type="button" onClick={() => setEditing(undefined)} aria-label="Stop editing this asset"><X size={13} aria-hidden="true" /></button>
           </p>)}
+        {/* The suggestions and the box, together: a page that is the conversation keeps them at the bottom of the screen. */}
+        <div className="chat-dock">
         {panel?.suggestions && panel.suggestions.length > 0 && !handle && <div className="chat-suggestions" role="group" aria-label="Suggested requests">
           {panel.suggestions.map((suggestion) => <button key={suggestion} type="button" disabled={navigating || sending}
             onClick={() => setMessage(suggestion)}>{suggestion}</button>)}
@@ -550,7 +568,7 @@ export function HermesChat({
                 attach(event.clipboardData.files);
               }}
               placeholder={handle ? "Steer this turn…" : panel?.placeholder ?? (editing ? "What should change?" : panel ? "Ask the agents anything" : "Message oma-agent…")}
-              maxLength={maxChatMessageLength} rows={compact ? 2 : panel ? 3 : 1} required={!attached.length} disabled={navigating} autoFocus={Boolean(editing)} />
+              maxLength={maxChatMessageLength} rows={compact ? 2 : panel?.page ? 1 : panel ? 3 : 1} required={!attached.length} disabled={navigating} autoFocus={Boolean(editing)} />
             <Cushion className="chat-compose-send" tone={canSend && !uploading && (message.trim() || attached.length) ? "navy" : "idle"}
               disabled={!canSend || uploading || !(message.trim() || attached.length)}
               aria-label={steering ? "Steering…" : handle ? "Steer" : campaignId ? "Send" : "Send message"}
@@ -561,6 +579,7 @@ export function HermesChat({
           </div>
           <p className="chat-compose-hint"><kbd className="ds-kbd">Enter</kbd> to send · <kbd className="ds-kbd">Shift</kbd> + <kbd className="ds-kbd">Enter</kbd> for a new line · drop or paste files to attach them</p>
         </form>
+        </div>
       </>}
     </section>
   );

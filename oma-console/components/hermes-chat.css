@@ -482,6 +482,8 @@
 .runtime-chat[data-panel] .runtime-message.from-notification { font-size: 14px; }
 .runtime-chat[data-panel] :is(.runtime-progress, .chat-error) { margin-inline: 0; }
 /* The composer: one pressed-in well with the words on top and the send cushion at the bottom-right. */
+/* Only a page that is the conversation gives the suggestions and the box a box of their own (see Home). */
+.chat-dock { display: contents; }
 .runtime-chat[data-panel] .runtime-composer { padding: 0; }
 .runtime-chat[data-panel] .chat-compose-box {
   flex-wrap: wrap;

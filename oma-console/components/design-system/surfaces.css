@@ -55,7 +55,66 @@ fieldset.ds-section:disabled { opacity: 0.85; }
 .ds-section h3 small { margin-left: 4px; color: var(--ds-faint); font-family: Figtree, system-ui, sans-serif; font-size: 13px; font-weight: 700; }
 .ds-lead { margin: -10px 0 0; color: var(--ds-muted); font-size: 14px; line-height: 1.45; }
 .ds-savebar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
-.ds-saved { display: inline-flex; align-items: center; gap: 6px; color: #1f6b45; font-size: 13px; font-weight: 800; }
+.ds-saved { display: inline-flex; align-items: center; gap: 6px; color: var(--ds-good); font-size: 13px; font-weight: 800; }
+/* A done line: what an action did, in a green strip, with an optional link at its end. */
+.ds-done-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: var(--ds-good-wash);
+  color: var(--ds-good);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.ds-done-line > svg { flex: none; color: var(--ds-live); }
+.ds-done-line > :is(a, button):last-child { margin-left: auto; color: var(--ds-good); white-space: nowrap; }
+/* A tip: a lemon note that explains something once, with a way to close it. */
+.ds-tip {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #fff7da 0%, var(--harbor-lemon-top) 100%);
+  color: #4a3906;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.ds-tip > i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--harbor-lemon);
+  font-style: normal;
+}
+.ds-tip :is(b, strong) { color: var(--ds-ink); }
+.ds-tip b { font-weight: 800; }
+.ds-tip ul { display: flex; flex-direction: column; gap: 3px; margin: 4px 0 0; padding: 0; list-style: none; }
+.ds-tip a:not(.ds-cushion) { color: var(--ds-link); font-weight: 800; }
+.ds-tip a:not(.ds-cushion):hover { text-decoration: underline; }
+/* A next step: a sky strip on an empty page, saying what will show up there, with the step that waits on a cushion. */
+.ds-next-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 10px 10px 18px;
+  border-radius: 18px;
+  background: var(--harbor-sky-top);
+  color: var(--ds-ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: left;
+}
+.ds-next-step > span { flex: 1 1 16em; min-width: 0; }
 
 /* Tabs: a pressed-in strip with the current tab raised in white. */
 .ds-tabs {
@@ -321,6 +380,30 @@ select.ds-input { padding-right: 10px; cursor: pointer; }
 .ds-details { border-radius: 14px; background: #faf8f5; box-shadow: inset 0 0 0 1px rgba(10, 37, 48, 0.06); }
 .ds-details > summary { padding: 11px 14px; cursor: pointer; font-size: 14px; font-weight: 800; }
 .ds-details > :not(summary) { margin: 0; padding: 0 14px 12px; color: var(--ds-body); font-size: 13.5px; line-height: 1.45; }
+/* Technical details: the raw words behind a plain message, such as a server's own error, folded under a quiet line. */
+.ds-tech > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ds-muted);
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 800;
+  list-style: none;
+}
+.ds-tech > summary::-webkit-details-marker { display: none; }
+.ds-tech > summary > svg { transition: transform 0.2s ease; }
+.ds-tech[open] > summary > svg { transform: rotate(180deg); }
+.ds-tech > pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ds-well);
+  color: var(--ds-body);
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .ds-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .ds-guide-step { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.07); }
 .ds-guide-step h5 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 800; }
@@ -473,4 +556,5 @@ select.ds-input { padding-right: 10px; cursor: pointer; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ds-scrim, .ds-dialog, .ds-status[data-tone="busy"] i { animation: none; }
+  .ds-tech > summary > svg { transition: none; }
 }

@@ -6,7 +6,9 @@ import Link from "next/link";
 import { ArrowUpRight, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Cushion } from "@/components/design-system";
+import { OpenStepNote } from "@/components/open-step-note";
 import { approvalPath } from "@/lib/console-links";
+import type { OpenStep } from "@/lib/first-session";
 import type { CalendarPublication, PublicationCalendar } from "@/lib/server/agent-publications";
 import { CalendarSchedule } from "./calendar-schedule";
 import { shiftMonth } from "./calendar-range";
@@ -40,13 +42,15 @@ type Props = {
   campaign?: string;
   calendar: PublicationCalendar;
   error?: string;
+  /** The first-session step still open, which the page passes only for a month with nothing in it. */
+  step?: OpenStep | null;
 };
 
 function calendarHref(month: string, campaign?: string) {
   return "/calendar?" + new URLSearchParams({ month, ...(campaign && { campaign }) });
 }
 
-export function CalendarView({ month, days, campaigns, campaign, calendar, error }: Props) {
+export function CalendarView({ month, days, campaigns, campaign, calendar, error, step }: Props) {
   const zone = useSyncExternalStore(subscribe, browserZone, serverZone);
   const [selectedId, setSelectedId] = useState<string>();
   const formats = useMemo(() => ({
@@ -93,6 +97,7 @@ export function CalendarView({ month, days, campaigns, campaign, calendar, error
     {calendar.truncated && <p className="calendar-note">Only the first 500 publications are shown. Choose one campaign to see the rest.</p>}
     {calendar.unavailableCampaigns.length > 0 && <p className="calendar-note">
       Couldn’t read publications for {calendar.unavailableCampaigns.join(", ")}.</p>}
+    {step && <OpenStepNote step={step}>Your posts and emails will show here on the day they go out.</OpenStepNote>}
     <div className="calendar-layout" data-selected={Boolean(selected)}>
       <div className="calendar-grid" role="grid" aria-label={title}>
         {weekdays.map((day) => <div key={day} className="calendar-weekday" role="columnheader">{day}</div>)}

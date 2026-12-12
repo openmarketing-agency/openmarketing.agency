@@ -1,4 +1,7 @@
-/** Nothing waits for the reviewer in any campaign: what went out today and what happens next without them. */
+/**
+ * Nothing waits for the reviewer in any campaign: what went out today and what happens next without them. During the
+ * first session it also names the step still open on Home.
+ */
 
 "use client";
 
@@ -8,9 +11,11 @@ import { CircleCheck, Clock } from "lucide-react";
 
 import { CrewAvatar, objects } from "@/components/design-system";
 import { PlatformMark } from "@/components/native-preview";
+import { OpenStepNote } from "@/components/open-step-note";
 import { useNow } from "@/components/use-now";
 import { comingUp, wentOutToday, type ScheduledRun } from "@/lib/campaign-overview";
 import { approvalPath } from "@/lib/console-links";
+import type { OpenStep } from "@/lib/first-session";
 import type { CampaignPublicationGroup } from "@/lib/server/agent-publications";
 
 type Runs = Record<string, ScheduledRun[]>;
@@ -37,7 +42,7 @@ function useRuns(ids: string[]) {
   return runs;
 }
 
-export function CaughtUp({ groups }: { groups: CampaignPublicationGroup[] }) {
+export function CaughtUp({ groups, step }: { groups: CampaignPublicationGroup[]; step?: OpenStep | null }) {
   const now = useNow();
   const runs = useRuns(useMemo(() => groups.map(({ id }) => id), [groups]));
   const at = now === null ? null : new Date(now);
@@ -56,6 +61,7 @@ export function CaughtUp({ groups }: { groups: CampaignPublicationGroup[] }) {
           <span>Nothing needs you{count > 1 ? ` across your ${count} campaigns` : ""}. New drafts and questions show up here as soon as the agents have them.</span>
         </div>
       </div>
+      {step && <OpenStepNote step={step}>Your first draft will wait here for your OK.</OpenStepNote>}
       {(out.length > 0 || next.length > 0) && <div className="cu-cols">
         <section className="cu-sec" aria-label="Went out today">
           <h3><CircleCheck size={15} strokeWidth={2.4} aria-hidden="true" />Went out today</h3>

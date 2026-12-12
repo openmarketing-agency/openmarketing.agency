@@ -71,7 +71,7 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
 
   // Confirmed from another tab: the second stage is followed on the dashboard.
   useEffect(() => {
-    if (confirmed) router.replace("/dashboard");
+    if (confirmed) router.replace("/home");
   }, [confirmed, router]);
 
   const steps = progress?.steps.length ? progress.steps : placeholderSteps;

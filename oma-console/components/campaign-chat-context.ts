@@ -38,6 +38,13 @@ export type CampaignChat = {
   placeholder?: string;
   /** The chat can't take the page here, so it has no button for that. */
   fixed?: boolean;
+  /**
+   * The chat is the page's own conversation, as on Home: it goes on under what the page shows first, with no card or
+   * title of its own, and only its suggestions and box stay at the bottom of the screen.
+   */
+  page?: boolean;
+  /** Who answers, as the page names them, such as "Team lead"; "oma-agent" unless set. */
+  agentName?: string;
 };
 
 export const CampaignChatContext = createContext<CampaignChat | null>(null);
