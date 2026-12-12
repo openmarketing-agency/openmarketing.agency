@@ -187,9 +187,9 @@ export function HomeView({ session: read, error, actions, chat }: {
   const complete = session !== null && sessionDone(session);
   const starting = Boolean(session?.confirmed) && !complete;
   const panel = useMemo<CampaignChat>(() => ({
-    // One conversation: the chat goes on under the team lead's messages, as the team lead, with no card of its own.
-    crew: ["Team lead"], expanded: false, toggleExpanded: () => {}, fixed: true, page: true, agentName: "Team lead",
-    heading: "Chat with your team lead",
+    // One conversation: the chat goes on under OMA's messages, as OMA, with no card of its own.
+    crew: ["Team lead"], expanded: false, toggleExpanded: () => {}, fixed: true, page: true, agentName: "OMA",
+    heading: "Chat with OMA",
     placeholder: session?.confirmed && !complete ? "Ask anything, or tell me what to change" : "Ask about results, or tell the team what to change",
   }), [session, complete]);
 
@@ -205,7 +205,7 @@ export function HomeView({ session: read, error, actions, chat }: {
         {starting && <StartLine items={items} />}
         {messages.length > 0 && (
           <ChatBlockContext.Provider value={data}>
-            <section className="hm-thread" aria-label="Team lead">
+            <section className="hm-thread" aria-label="OMA">
               {folded.size > 0 && (
                 <button type="button" className="hm-earlier" aria-expanded={showEarlier} onClick={() => setShowEarlier(!showEarlier)}>
                   <ChevronUp size={13} strokeWidth={2.6} aria-hidden="true" data-open={showEarlier || undefined} />

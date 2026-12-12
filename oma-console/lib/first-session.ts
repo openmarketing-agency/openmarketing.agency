@@ -207,7 +207,7 @@ export type ThreadMessage = {
   step: ChecklistKey | "done";
 };
 
-const lead = { name: "Team lead", role: "lead" };
+const lead = { name: "OMA", role: "lead" };
 const quote = (value: string) => JSON.stringify(value);
 const blocks = (...items: string[]) => `root = Blocks([${items.join(", ")}])`;
 const them = (count: number) => count === 1 ? "it" : "them";
