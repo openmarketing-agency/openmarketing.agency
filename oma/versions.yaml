@@ -1,5 +1,5 @@
 # Build and release pins for OMA. Bundled components use the stack release tag.
-version: "0.2.10"
+version: "0.2.11"
 
 components:
   oma-cli:
