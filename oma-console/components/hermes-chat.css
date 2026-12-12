@@ -286,6 +286,18 @@
   font-weight: 600;
 }
 .runtime-message-files { margin-top: 8px; }
+/* The draft or asset a message is about, over the person's words, in place of the words the Console sent ahead. */
+.runtime-message-about {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  max-width: 100%;
+  margin: 0 0 6px;
+  color: var(--ds-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.runtime-message-about strong { overflow: hidden; color: var(--ds-ink); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .runtime-message-files li { padding-right: 10px; background: rgba(255, 255, 255, 0.55); box-shadow: none; }
 .chat-attachments li > span, .runtime-message-files li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28ch; }
 .chat-attachments em, .runtime-message-files em { color: var(--ds-muted); font-size: 12px; font-style: normal; font-weight: 600; }
@@ -411,6 +423,7 @@
 .runtime-chat[data-panel] { gap: 14px; background: transparent; }
 .chat-ask-heading { flex-wrap: nowrap; justify-content: flex-start; gap: 10px; min-height: 38px; padding: 0; }
 .chat-ask-art { display: block; flex: none; width: auto; height: 30px; }
+.chat-ask-face { flex: none; }
 .runtime-chat[data-panel] .chat-ask-heading h2 {
   min-width: 0;
   overflow: hidden;
@@ -440,7 +453,7 @@
 .chat-ask-heading .chat-ask-expand:only-of-type { margin-left: auto; }
 .chat-ask-expand:hover { color: var(--ds-ink); }
 .chat-ask-expand:focus-visible { outline: 2px solid var(--ds-link); outline-offset: 2px; }
-.runtime-chat[data-panel] > .runtime-chat-history { padding: 0 0 14px; }
+.runtime-chat[data-panel] > .runtime-chat-history { padding: 0; border-bottom: 0; }
 .runtime-chat[data-panel] .runtime-messages {
   min-height: 0;
   max-height: none;
@@ -556,8 +569,12 @@
   color: var(--ds-ink);
   cursor: pointer;
 }
-/* The live activity strip stays out of "Ask the agents"; the Activities list under the page shows the same work. */
-.runtime-chat[data-panel] > .agent-activity { display: none; }
+/* The live activity strip stays out of "Ask the agents"; the Activities list under the page shows the same work. Only
+   the project setup chat keeps it, for its run and its Try again. */
+.runtime-chat[data-panel]:not([data-setup]) > .agent-activity { display: none; }
+.runtime-chat[data-panel] > .agent-activity { margin: 0; }
+/* The saved chats, under the title of the workspace chat beside each page. */
+.runtime-chat[data-panel] > .runtime-chat-history select { height: 38px; font-size: 14px; }
 
 /* "Ask the agents" taking the page: a 26px title with the whole crew, "Back to overview" at the far end, the
    transcript under a rule, flat bubbles, and a three-line composer. Values from the full-page design. */

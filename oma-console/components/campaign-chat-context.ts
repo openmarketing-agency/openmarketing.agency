@@ -43,8 +43,12 @@ export type CampaignChat = {
    * title of its own, and only its suggestions and box stay at the bottom of the screen.
    */
   page?: boolean;
-  /** Who answers, as the page names them, such as "Team lead"; "oma-agent" unless set. */
+  /** Who answers, as the page names them, such as "Team lead"; "OMA" unless set. */
   agentName?: string;
+  /** The face beside the title, by role, such as "lead", in place of the megaphone. */
+  face?: string;
+  /** The saved chats to pick from and "New chat" under the title, as the workspace chat beside each page has them. */
+  history?: boolean;
 };
 
 export const CampaignChatContext = createContext<CampaignChat | null>(null);

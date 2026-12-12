@@ -308,7 +308,7 @@ const nextWords: Record<NextPeriod, string> = { today: "later today", tomorrow: 
 export function WentOutBlock({ period, campaign }: { period: PastPeriod; campaign?: string }) {
   const blocks = useReplyData();
   const now = useNow();
-  return <OmaBlock label={`What went out ${pastWords[period]}`} blocks={blocks} mayMiss={(data) => mayMiss(data, campaign)}
+  return <OmaBlock label={`Went out ${pastWords[period]}`} blocks={blocks} mayMiss={(data) => mayMiss(data, campaign)}
     ready={now !== null} rows={(data) => wentOut(data, period, new Date(now ?? 0), campaign).map((item) =>
       <PublicationRow key={item.id} item={item} line={`${item.campaignName} · ${when(item.at, now)}`}
         action={item.url ? { href: item.url, label: "See it live", external: true } : { href: approvalPath(item.campaignId, item.id), label: "Open" }} />)}
@@ -319,7 +319,7 @@ export function WentOutBlock({ period, campaign }: { period: PastPeriod; campaig
 export function ComingUpBlock({ period, campaign }: { period: NextPeriod; campaign?: string }) {
   const blocks = useReplyData();
   const now = useNow();
-  return <OmaBlock label={`What goes out ${nextWords[period]}`} blocks={blocks} mayMiss={(data) => mayMiss(data, campaign)}
+  return <OmaBlock label={`Goes out ${nextWords[period]}`} blocks={blocks} mayMiss={(data) => mayMiss(data, campaign)}
     ready={now !== null} rows={(data) => comingUp(data, period, new Date(now ?? 0), campaign).map((item) =>
       <PublicationRow key={item.id} item={item} line={`${item.campaignName} · ${when(item.at, now)}`}
         action={{ href: approvalPath(item.campaignId, item.id), label: "Open" }} />)}

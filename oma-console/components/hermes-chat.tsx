@@ -13,6 +13,7 @@ import { maxChatMessageLength, type ActiveAgentRun, type AgentStatus, type ChatH
 import {
   chatFileRefusal, fileSize, maxAttachments, splitAttachments, uploadChatFile, withAttachments, type ChatAttachment,
 } from "@/lib/chat-attachments";
+import { splitAbout } from "@/lib/chat-about";
 import { liveChatTimeline } from "@/lib/chat-live-timeline";
 import { splitReply } from "@/lib/reply-program";
 import type { CampaignChanges } from "@/lib/server/agent-workspace";
@@ -104,11 +105,13 @@ function ReplyBody({ text }: { text: string }) {
   </>;
 }
 
-/** A sent message: the person's words, and a chip for each file it carried. */
+/** A sent message: what it is about, the person's words, and a chip for each file it carried. */
 function MessageBody({ text, user }: { text: string; user: boolean }) {
   if (!user) return <ReplyBody text={text} />;
-  const { text: words, files } = splitAttachments(text);
+  const { text: sent, files } = splitAttachments(text);
+  const { about, text: words } = splitAbout(sent);
   return <>
+    {about && <span className="runtime-message-about">About <strong>{about}</strong></span>}
     {words && <ChatMessageText text={words} />}
     {files.length > 0 && <ul className="runtime-message-files" aria-label="Attached files">
       {files.map(({ name, size }, index) => <li key={index}><FileText size={14} aria-hidden="true" /><span>{name}</span><em>{size}</em></li>)}
@@ -216,7 +219,7 @@ export function HermesChat({
 
   // A page that is the conversation scrolls itself, not the transcript. It opens at the latest message, as a chat does,
   // then brings each new message into view; a refresh leaves it where it is.
-  const agentName = panel?.agentName ?? "oma-agent";
+  const agentName = panel?.agentName ?? "OMA";
   const faceSize = panel?.page ? 40 : 28;
   const shown = messages.length + timeline.items.length + (pending ? 1 : 0);
   const shownBefore = useRef<number | null>(null);
@@ -302,13 +305,13 @@ export function HermesChat({
           showChatError(result.data.failureReason);
         }
         setError(syncError ?? (!result.ok ? result.message :
-          result.data.status === "failed" && !result.data.failureReason ? "oma-agent couldn’t finish this turn." : ""));
+          result.data.status === "failed" && !result.data.failureReason ? "This turn didn’t finish. Try again." : ""));
         // Attaching the first turn to saved history remounts the composer under the native thread ID.
         if (key && key !== storageKey) handOffDraft(key, latestDraft.current ?? "");
         router.refresh();
       } catch {
         if (cancelled) return;
-        setError("Reconnecting to oma-agent…");
+        setError("Reconnecting…");
         retry = setTimeout(() => void poll(run), 3000);
       }
     }
@@ -344,7 +347,7 @@ export function HermesChat({
         setMessage((draft) => draft.trim() === words ? "" : draft);
       }
     } catch {
-      setGuidanceError("Couldn’t confirm that oma-agent received your guidance.");
+      setGuidanceError(`Couldn’t confirm that ${agentName} got your message.`);
     } finally {
       steeringRequest.current = false;
       setSteering(false);
@@ -463,13 +466,15 @@ export function HermesChat({
   const selectionListed = history.chats.some(({ id }) => id === history.active?.id);
   return (
     <section className="runtime-chat" aria-labelledby={headingId} aria-busy={navigating || undefined} data-panel={panel ? "" : undefined}
-      data-page={panel?.page ? "" : undefined} data-compact={compact || undefined}>
+      data-page={panel?.page ? "" : undefined} data-compact={compact || undefined}
+      data-setup={history.active?.isProjectSetup ? "" : undefined}>
       {panel ? <header className="chat-page-heading chat-ask-heading">
         {/* Beside the page: the megaphone, the title, four faces and a button to take the page. Taking the page: a big
             title, the whole crew and "Back to overview", as the full-page design draws it. */}
-        {/* Decorative object from public/. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {compact && <img src={objects.posts.src ?? undefined} alt="" aria-hidden="true" className="chat-ask-art" />}
+        {panel.face ? <CrewAvatar role={panel.face} size={32} title="" className="chat-ask-face" /> : compact && (
+          // eslint-disable-next-line @next/next/no-img-element -- a decorative object from public/
+          <img src={objects.posts.src ?? undefined} alt="" aria-hidden="true" className="chat-ask-art" />
+        )}
         {compact ? <h2 id={headingId}>{panel.heading ?? "Ask the agents"}{panel.subheading && <small>{panel.subheading}</small>}</h2>
           : <h1 id={headingId}>{panel.heading ?? "Ask the agents"}</h1>}
         <span className="chat-ask-status sr-only" role="status">{status.ready ? "Connected" : "Offline"}</span>
@@ -483,19 +488,18 @@ export function HermesChat({
             <Minimize2 size={15} strokeWidth={2.4} aria-hidden="true" />Back to overview</button>}
       </header> : <header className="chat-page-heading">
         <div className="chat-identity">
-          <CrewAvatar role="lead" size={44} title="oma-agent" />
+          <CrewAvatar role="lead" size={44} title={agentName} />
           <div>
             <h2 id={headingId}>{campaignId ? "Campaign chat" : "Workspace chat"}</h2>
-            <p className="chat-subtitle" title="oma-agent, default profile">
+            <p className="chat-subtitle">
               <span className="chat-status" role="status" data-ready={status.ready}>
                 <span className={status.ready ? "ds-live" : "chat-status-dot"} aria-hidden="true" />{status.ready ? "Connected" : "Offline"}
               </span>
-              <span className="sr-only">oma-agent, default profile</span>
             </p>
           </div>
         </div>
       </header>}
-      {!panel && <div className="runtime-chat-history">
+      {(!panel || panel.history) && <div className="runtime-chat-history">
         <select className="ds-input" aria-label="Chat history" value={selectionListed ? history.active?.id : ""}
           disabled={navigating || sending || !history.chats.length} onChange={(event) => openChat(event.target.value)}>
           {!selectionListed && <option value="" disabled>{history.chats.length ? "New conversation" : "No saved chats"}</option>}
@@ -517,16 +521,16 @@ export function HermesChat({
           </div>}
           {!panel?.intro?.from && !messages.length && !pending && !handle && !history.error && !history.active?.isProjectSetup && (
             <div className="runtime-conversation-empty">
-              <span className="ds-wake"><CrewAvatar role="lead" size={72} title="oma-agent" /></span>
+              <span className="ds-wake"><CrewAvatar role="lead" size={72} title={agentName} /></span>
               <h3>{panel?.intro?.title ?? (campaignId ? "What would you like to do with this campaign?" : "What would you like to work on?")}</h3>
-              <p>{panel?.intro?.text ?? (campaignId ? "Ask oma-agent to change the plan, check results or draft the next post."
-                : "Ask oma-agent to plan a campaign, write something, or check how things are going.")}</p>
+              <p>{panel?.intro?.text ?? (campaignId ? `Ask ${agentName} to change the plan, check results or draft the next post.`
+                : `Ask ${agentName} to plan a campaign, write something, or check how things are going.`)}</p>
             </div>
           )}
           {messages.map(({ id, role, text }) => (
             <div key={id} className={"runtime-message" + (role === "user" ? " from-user" : role === "notification" ? " from-notification" : "")}>
               {panel && role === "assistant" && <CrewAvatar role="lead" size={faceSize} title={agentName} className="runtime-message-face" />}
-              <strong>{role === "user" ? "You" : role === "notification" ? "Hermes notification" : agentName}</strong><MessageBody text={text} user={role === "user"} />
+              <strong>{role === "user" ? "You" : role === "notification" ? "Update" : agentName}</strong><MessageBody text={text} user={role === "user"} />
             </div>
           ))}
           {pending && messages.findLast(({ role }) => role === "user")?.text !== pending.text &&
@@ -587,7 +591,7 @@ export function HermesChat({
             onClick={() => setMessage(suggestion)}>{suggestion}</button>)}
         </div>}
                 <form className="runtime-form runtime-composer" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-          <label className="sr-only" htmlFor={headingId + "-message"}>Message oma-agent</label>
+          <label className="sr-only" htmlFor={headingId + "-message"}>Message {agentName}</label>
           {files.length > 0 && <ul className="chat-attachments" aria-label="Attached files">
             {files.map(({ id, name, size, status, error: problem, percent }) => {
               // A big file goes in parts, so its chip can say how far it has got.
@@ -629,7 +633,8 @@ export function HermesChat({
                 event.preventDefault();
                 attach(event.clipboardData.files);
               }}
-              placeholder={handle ? "Steer this turn…" : panel?.placeholder ?? (editing ? "What should change?" : panel ? "Ask the agents anything" : "Message oma-agent…")}
+              placeholder={handle ? "Steer this turn…"
+                : panel?.placeholder ?? (editing ? "What should change?" : `Ask ${panel?.agentName ?? (panel ? "the agents" : agentName)} anything`)}
               maxLength={maxChatMessageLength} rows={compact ? 2 : panel?.page ? 1 : panel ? 3 : 1} required={!attached.length} disabled={navigating} autoFocus={Boolean(editing)} />
             <Cushion className="chat-compose-send" tone={canSend && !uploading && (message.trim() || attached.length) ? "navy" : "idle"}
               disabled={!canSend || uploading || !(message.trim() || attached.length)}

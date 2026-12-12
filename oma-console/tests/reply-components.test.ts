@@ -144,9 +144,9 @@ test("A reply's program draws as Harbor components, and the OMA blocks wait for 
   const facts = renderToStaticMarkup(createElement(ReplyBlocksProvider,
     { read: async () => ({ ok: true as const, data }), version: 1 },
     createElement(ReplyView, { source: splitReply(replyExamples[0].reply).program!, streaming: false })));
-  assert.match(facts, /aria-label="What went out yesterday" aria-busy="true"/);
+  assert.match(facts, /aria-label="Went out yesterday" aria-busy="true"/);
   assert.match(facts, /Loading…/);
-  assert.match(facts, /<h4 class="rb-eyebrow">What went out yesterday<\/h4>/, "the block says what it lists");
+  assert.match(facts, /<h4 class="rb-eyebrow">Went out yesterday<\/h4>/, "the block says what it lists");
   assert.match(facts, /<button type="button" disabled="">Why did r\/selfhosted do best\?/, "no chips to click while the chat can't send");
 
   const groups = renderToStaticMarkup(createElement(ReplyView, { source: splitReply(replyExamples[3].reply).program!, streaming: false }));
@@ -237,4 +237,12 @@ test("a source opens its Console page or its web page, and one with no link is p
   assert.match(markup, /<a title="Campaign priorities · Playbook" href="\/brand\/playbook">/);
   assert.doesNotMatch(markup, /href="\/brand\/playbook"[^>]*target=/);
   assert.match(markup, /<span title="Audience size · Brand research"><b>2<\/b>/);
+});
+
+test("A card leaves out a part it couldn't build, and draws nothing when that was all it had", () => {
+  const render = (source: string) => renderToStaticMarkup(createElement(ReplyView, { source, streaming: false }));
+  const mixed = render('root = Card([bad-name, ok])\nok = TextContent("Both fixes are ready.")\nbad-name = TextContent("Lost")');
+  assert.match(mixed, /Both fixes are ready\./);
+  assert.doesNotMatch(mixed, />(0|NaN)</, "no bare value shows");
+  assert.doesNotMatch(render('root = Card([at-risk])\nat-risk = TextContent("Lost")'), /rb-card/);
 });
