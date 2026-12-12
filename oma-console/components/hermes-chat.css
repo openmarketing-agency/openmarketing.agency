@@ -182,14 +182,29 @@
   font-weight: 800;
 }
 .runtime-progress-state svg { flex: none; }
-.runtime-progress-time { color: var(--ds-muted); }
-.runtime-progress-spinner { animation: spin 1.3s linear infinite; }
-.runtime-tool-activity { flex-basis: 100%; min-width: 0; }
-.runtime-tool-activity summary { color: var(--ds-ink); cursor: pointer; font-weight: 700; overflow-wrap: anywhere; }
-.runtime-tool-activity summary span { color: var(--ds-muted); font-weight: 500; }
-.runtime-tool-activity ul { max-height: 7rem; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; }
-.runtime-tool-activity li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; overflow-wrap: anywhere; }
-.runtime-tool-activity li span:last-child { flex-shrink: 0; color: var(--ds-muted); }
+/* What the agent is doing: one quiet line in plain words, with a soft shine, and its steps in a fold. */
+.chat-steps { display: grid; justify-items: start; gap: 6px; margin: 0 16px 10px; color: var(--ds-muted); font-size: 14px; }
+.chat-steps p { margin: 0; }
+.chat-steps-now { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.chat-steps-now svg { flex: none; }
+.chat-steps-spin { animation: spin 1.3s linear infinite; }
+.chat-steps-shine {
+  background: linear-gradient(90deg, var(--ds-muted) 30%, var(--ds-ink) 50%, var(--ds-muted) 70%) 0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: chat-steps-shine 2.4s linear infinite;
+}
+@keyframes chat-steps-shine { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.chat-steps-list summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; font-weight: 600; }
+.chat-steps-list summary::-webkit-details-marker { display: none; }
+.chat-steps-list summary:hover { color: var(--ds-ink); }
+.chat-steps-list summary svg { transition: transform 0.15s ease; }
+.chat-steps-list[open] summary svg { transform: rotate(90deg); }
+.chat-steps-list ol { display: grid; gap: 5px; max-height: 11rem; margin: 6px 0 0 6px; padding: 0 0 0 12px; overflow-y: auto; list-style: none; border-left: 2px solid var(--ds-rule); }
+.chat-steps-list li { display: flex; align-items: center; gap: 8px; }
+.chat-steps-list li svg { flex: none; }
+.chat-steps-list li[data-status="completed"] svg { color: var(--ds-ink); }
 
 /* The composer: a well the message is typed into, with the send cushion inside it. */
 .runtime-form { display: grid; gap: 8px; }
@@ -378,14 +393,15 @@
   .runtime-chat-history,
   .runtime-messages { padding-inline: 15px; }
   .runtime-composer { padding-inline: 12px; }
-  .runtime-progress, .chat-error { margin-inline: 12px; }
+  .runtime-progress, .chat-steps, .chat-error { margin-inline: 12px; }
 }
 /* Touch keyboards have no Shift + Enter to explain. */
 @media (pointer: coarse) {
   .chat-compose-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .runtime-progress-spinner { animation: none; }
+  .chat-steps-spin, .chat-steps-shine { animation: none; }
+  .chat-steps-shine { color: var(--ds-muted); background: none; }
   .runtime-choice { transition: none; }
 }
 
@@ -485,7 +501,7 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06), 0 6px 12px -8px rgba(190, 150, 30, 0.34), 0 1px 2px rgba(190, 150, 30, 0.34);
 }
 .runtime-chat[data-panel] .runtime-message.from-notification { font-size: 14px; }
-.runtime-chat[data-panel] :is(.runtime-progress, .chat-error) { margin-inline: 0; }
+.runtime-chat[data-panel] :is(.runtime-progress, .chat-steps, .chat-error) { margin-inline: 0; }
 /* The composer: one pressed-in well with the words on top and the send cushion at the bottom-right. */
 /* Only a page that is the conversation gives the suggestions and the box a box of their own (see Home). */
 .chat-dock { display: contents; }

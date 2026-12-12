@@ -28,7 +28,6 @@ const transcript = z.object({
     display_kind: z.string().nullish().catch(undefined),
     tool_name: z.string().regex(/^[\w.-]{1,96}$/).optional().catch(undefined),
     tool_call_id: z.string().regex(/^[\w.-]{1,128}$/).optional().catch(undefined),
-    tool_calls: z.array(z.unknown()).nullable().optional().catch(undefined),
   })),
 });
 const messagePageSize = 80;
@@ -122,8 +121,9 @@ async function readTranscript(sessionId: string, offset: number, campaignId?: st
         const key = callId ?? `row:${cursor + rows.length - 1 - index}`;
         if (!recorded.has(key)) recorded.set(key, { id: key, name: row.tool_name, status: "recorded" });
       }
+      // The words an assistant row carries with its tool calls are the line the chat showed before those steps.
       if ((row.role !== "user" && row.role !== "assistant") || typeof row.content !== "string"
-        || row.display_kind === "hidden" || (row.tool_calls?.length && row.display_kind !== "commentary")) continue;
+        || row.display_kind === "hidden") continue;
       if (row.role === "user" && row.content.startsWith("[OMA_INTERNAL_DELEGATION_WAKE_V1] The gateway saved a background delegation result above.")) continue;
       const projectLinks = setup?.links && row.role === "user" && row.content.startsWith(projectSetupIntro);
       // Hermes marks API admissions internal even for ordinary user text. Background
