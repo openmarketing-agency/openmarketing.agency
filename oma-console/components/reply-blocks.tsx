@@ -106,10 +106,12 @@ export function useReplyData() {
 
 type Source = { url?: string; title: string; sourceName: string };
 
-const safeLink = (value?: string) => {
+/** Where a source opens: a Console page (a path such as /brand/playbook) in this tab, or a web page in a new one. */
+export function sourceLink(value?: string) {
+  if (value && /^\/(?!\/)[\w\-/]*$/.test(value)) return { href: value, inside: true };
   const url = URL.parse(value ?? "");
-  return url && (url.protocol === "https:" || url.protocol === "http:") ? url.href : null;
-};
+  return url && (url.protocol === "https:" || url.protocol === "http:") ? { href: url.href, inside: false } : null;
+}
 
 export function ReplyCard({ sources, children }: { sources?: Source[]; children: ReactNode }) {
   return <div className="rb-card">
@@ -117,9 +119,13 @@ export function ReplyCard({ sources, children }: { sources?: Source[]; children:
     {sources && sources.length > 0 && <div className="rb-sources">
       <span className="rb-eyebrow">Sources</span>
       <ol>{sources.map((source, index) => {
-        const href = safeLink(source.url);
+        const link = sourceLink(source.url);
+        const name = source.title + (source.sourceName ? " · " + source.sourceName : "");
         const label = <><b>{index + 1}</b><span>{source.title}{source.sourceName && <em> · {source.sourceName}</em>}</span></>;
-        return <li key={index}>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{label}</a> : <span>{label}</span>}</li>;
+        // A source with no page to open is a plain note, so it does not look like a button.
+        return <li key={index}>{!link ? <span title={name}>{label}</span>
+          : link.inside ? <Link href={link.href} title={name}>{label}</Link>
+          : <a href={link.href} title={name} target="_blank" rel="noopener noreferrer">{label}</a>}</li>;
       })}</ol>
     </div>}
   </div>;

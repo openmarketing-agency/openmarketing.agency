@@ -296,7 +296,10 @@ const FollowUpBlock = defineComponent({
 
 const Card = defineComponent({
   name: "Card",
-  description: "The components under the reply's words, top to bottom. sources lists where facts came from, such as Google Analytics.",
+  description: "The components under the reply's words, top to bottom. sources lists where facts came from, such as Google "
+    + "Analytics. A source's url is a web address, or for a fact from the workspace the Console page that shows it: /brand "
+    + "(brand profile and research), /brand/playbook (playbook and strategy), /brand/assets, /campaigns/<campaign id>, "
+    + "/calendar, /approvals or /tasks.",
   props: z.object({
     children: z.array(z.union([...partContent, SectionBlock, Tabs, FollowUpBlock].map((block) => block.ref))).min(1).max(8),
     sources: z.array(z.object({ url: z.string().max(500).optional(), title: words(80), sourceName: words(60) })).max(6).optional(),

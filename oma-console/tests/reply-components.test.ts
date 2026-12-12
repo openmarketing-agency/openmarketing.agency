@@ -6,7 +6,7 @@ import { createParser, type LibrarySpec } from "@openuidev/lang-core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { ReplyBlocksProvider } from "../components/reply-blocks";
+import { ReplyBlocksProvider, ReplyCard, sourceLink } from "../components/reply-blocks";
 import { ReplyView } from "../components/reply-view";
 import {
   campaignWeek, comingUp, mayMiss, needsYou, periodRange, reviewKind, waitingForOk, wentOut, youtubeId, type ReplyData, type ReplyPublication,
@@ -223,4 +223,18 @@ test("A draft that waits for the person gets Approvals' card in the chat, and th
     read, version: 1, readPublication: async () => ({ ok: false as const, message: "x" }), readTask: async () => ({ ok: false as const, message: "x" }),
   }, createElement(ReplyView, { source, streaming: false })));
   assert.match(inChat, /aria-label="Waiting for your OK" aria-busy="true"/, "the rows wait for the workspace's read");
+});
+
+test("a source opens its Console page or its web page, and one with no link is plain text", () => {
+  assert.deepEqual(sourceLink("/brand/playbook"), { href: "/brand/playbook", inside: true });
+  assert.deepEqual(sourceLink("https://example.com/a"), { href: "https://example.com/a", inside: false });
+  for (const unsafe of ["//evil.example", "javascript:alert(1)", "/brand?x=1", "brand", undefined]) assert.equal(sourceLink(unsafe), null);
+  // ReplyCard holds no state, so the test draws it by calling it.
+  const markup = renderToStaticMarkup(ReplyCard({ sources: [
+    { url: "/brand/playbook", title: "Campaign priorities", sourceName: "Playbook" },
+    { title: "Audience size", sourceName: "Brand research" },
+  ], children: null }));
+  assert.match(markup, /<a title="Campaign priorities · Playbook" href="\/brand\/playbook">/);
+  assert.doesNotMatch(markup, /href="\/brand\/playbook"[^>]*target=/);
+  assert.match(markup, /<span title="Audience size · Brand research"><b>2<\/b>/);
 });

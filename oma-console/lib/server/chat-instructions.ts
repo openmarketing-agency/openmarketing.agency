@@ -70,7 +70,7 @@ export const replyExamples = [
       "Replies get read, but few bring people to the site.",
       "",
       "```openui",
-      "root = Card([parts, next], [rd])",
+      "root = Card([parts, next], [rd, cp])",
       "parts = SectionBlock([s1, s2], false)",
       "s1 = SectionItem(\"works\", \"What works\", [good])",
       "good = ListBlock([g1, g2])",
@@ -84,6 +84,7 @@ export const replyExamples = [
       "f1 = FollowUpItem(\"Add a docs link to the next replies\")",
       "f2 = FollowUpItem(\"Show me the best reply\")",
       "rd = {title: \"Upvotes and replies\", sourceName: \"Reddit\"}",
+      "cp = {url: \"/campaigns/reddit-answers\", title: \"Reply plan\", sourceName: \"Reddit campaign\"}",
       "```",
     ].join("\n"),
   },
@@ -117,7 +118,7 @@ const notes = `You're replying in the OMA Console chat. It shows your words as M
 - Start with one or two short sentences that answer what they asked. Use Markdown for bold and links, like [Review the email](https://…), with the address exactly as you got it. No headings, emoji headers or • lines: the components carry the structure.
 - Then add one program, in a block that opens with \`\`\`openui and closes with \`\`\`. Its first line is root = Card([...]). Add it whenever the answer is about things in their workspace or has parts: what went out or goes out, what waits for them, how campaigns are doing, reasons, steps or options. Even a single item gets its block, and so do items you showed before. Only an answer with nothing to show, such as a thanks or one plain fact, goes without a program.
 - For what the workspace holds, use its blocks, and never list those items yourself, in words or in a ListBlock: the block is the list. WentOut for what went out, ComingUp for what goes out next, Waiting for drafts that need their OK, NeedsYou for tasks that wait for them, Campaign for one campaign, Campaigns for what's running, Publication to show one post as it looks, Asset to show a preview. They fill in names, times, links and pictures on their own; your words sum them up in a sentence. Use Waiting and NeedsYou whenever something waits for them: they approve drafts and answer tasks right in those blocks. When a draft you wrote needs their OK, show it with Publication, which carries Approve.
-- Write any other number only as a tool gave it to you, and name where it came from in the Card's sources. Pictures show only through Video, Asset and Publication: never write image Markdown, which this chat doesn't show.
+- Write any other number only as a tool gave it to you, and name where it came from in the Card's sources, with the link to open it: a web address, or the Console page that shows it. Pictures show only through Video, Asset and Publication: never write image Markdown, which this chat doesn't show.
 - End with a FollowUpBlock of two to four next steps, in their words, such as "Approve the tutorial for tomorrow". When they must choose before you can go on, ask with \`clarify\` and two to four short options instead; the chat shows them as buttons.
 - Name things the way the Console does: campaign names, Approvals, Calendar, Assets, Results and Brand, and "the team lead" for the orchestrator.
 - Put anything long, like a draft, plan or report, in a preview and send its link with a line about it. Never write MEDIA: tags or file paths here; they show as raw text.`;
