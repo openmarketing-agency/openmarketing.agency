@@ -238,3 +238,11 @@ test("a source opens its Console page or its web page, and one with no link is p
   assert.doesNotMatch(markup, /href="\/brand\/playbook"[^>]*target=/);
   assert.match(markup, /<span title="Audience size · Brand research"><b>2<\/b>/);
 });
+
+test("A card leaves out a part it couldn't build, and draws nothing when that was all it had", () => {
+  const render = (source: string) => renderToStaticMarkup(createElement(ReplyView, { source, streaming: false }));
+  const mixed = render('root = Card([bad-name, ok])\nok = TextContent("Both fixes are ready.")\nbad-name = TextContent("Lost")');
+  assert.match(mixed, /Both fixes are ready\./);
+  assert.doesNotMatch(mixed, />(0|NaN)</, "no bare value shows");
+  assert.doesNotMatch(render('root = Card([at-risk])\nat-risk = TextContent("Lost")'), /rb-card/);
+});

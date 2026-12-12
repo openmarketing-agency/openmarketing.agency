@@ -304,7 +304,12 @@ const Card = defineComponent({
     children: z.array(z.union([...partContent, SectionBlock, Tabs, FollowUpBlock].map((block) => block.ref))).min(1).max(8),
     sources: z.array(z.object({ url: z.string().max(500).optional(), title: words(80), sourceName: words(60) })).max(6).optional(),
   }),
-  component: ({ props, renderNode }) => <ReplyCard sources={props.sources}>{renderNode(props.children)}</ReplyCard>,
+  component: ({ props, renderNode }) => {
+    // A part the program couldn't build, such as a name with a hyphen in it ("at-risk" reads as a sum), comes through
+    // as a bare value: leave it out, and the card too when that was all it had.
+    const parts = (props.children as unknown[]).filter((child) => typeof child === "object" && child !== null);
+    return parts.length || props.sources?.length ? <ReplyCard sources={props.sources}>{renderNode(parts)}</ReplyCard> : null;
+  },
 });
 
 export const replyLibrary = createLibrary({
