@@ -103,6 +103,23 @@ def test_a_flow_only_save_needs_no_reason_and_logs_nothing(campaign, capsys, mon
     assert not (path.parent / "plan_changes.json").exists()
 
 
+@pytest.mark.parametrize("damage", [b'[{"at": "2026-12', b"\xff\xfe not text"])
+def test_an_unreadable_history_or_learnings_file_does_not_stop_the_team_lead(campaign, capsys, monkeypatch, damage):
+    _, path, main = campaign
+    (path.parent / "plan_changes.json").write_bytes(damage)
+    (path.parent / "learnings.md").write_bytes(b"- 2026-12-11 \xff Reels beat stills.\n")
+    code, read = run(main, capsys, "plan-tools", "demo")
+    assert code == 0 and read["recent_changes"] == [] and "Reels beat stills." in read["learnings"]
+
+    reason = "Reels bring twice the saves of stills (Instagram, last 30 days)."
+    code, saved = run(main, capsys, "plan-save", "demo", "--reviewed", read["tools_digest"], "--revision",
+                      read["plans_revision"], "--reason", reason,
+                      stdin=json.dumps({"plans": ["Post two Reels a week"]}), monkeypatch=monkeypatch)
+    assert code == 0 and saved["plans_saved"]
+    code, read = run(main, capsys, "plan-tools", "demo")
+    assert read["plans"] == ["Post two Reels a week"] and [c["reason"] for c in read["recent_changes"]] == [reason]
+
+
 def test_new_results_wake_the_team_lead_once_per_newer_day(campaign, capsys):
     home, path, main = campaign
     save_observations(home, "demo", [observation("2026-12-01")])

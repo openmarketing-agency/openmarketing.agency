@@ -43,19 +43,26 @@ LEARN_STEP = (
 
 
 def learnings(directory: Path) -> str:
+    # Replace undecodable bytes rather than fail: the team lead reads this before every plan-save.
     try:
-        return _member(directory, LEARNINGS_FILE).read_text(encoding="utf-8-sig")[:_MAX_LEARNINGS]
+        return _member(directory, LEARNINGS_FILE).read_text(encoding="utf-8-sig", errors="replace")[:_MAX_LEARNINGS]
     except FileNotFoundError:
         return ""
 
 
 def plan_changes(directory: Path) -> list[dict]:
     """The team lead's revisions, newest first: when, why, and the goals and plans each one replaced."""
+    path = _member(directory, CHANGES_FILE)
     try:
-        changes = json.loads(_member(directory, CHANGES_FILE).read_text(encoding="utf-8-sig"))
+        changes = json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return []
-    return changes if isinstance(changes, list) else []
+    except ValueError:
+        # Invalid JSON or not UTF-8. An unreadable history must not stop plan-tools and plan-save, which every
+        # orchestrator card runs; the next recorded change replaces the file.
+        logger.warning("Ignoring unreadable campaign plan history %s", path)
+        return []
+    return [change for change in changes if isinstance(change, dict)] if isinstance(changes, list) else []
 
 
 def record_plan_change(directory: Path, reason: str, previous: dict) -> None:
