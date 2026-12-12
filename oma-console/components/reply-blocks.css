@@ -295,7 +295,7 @@
 
 /* Numbers and charts: the dashboard parts in Harbor's analytics theme, at the width of the reply. */
 .rb-chart { min-width: 0; }
-.rb-chart > * { width: 100%; }
+.rb-chart .openui-dashboard-dashboard { max-width: none; margin: 0; padding: 0; }
 
 /* Videos and previews: a 16:9 still with a play ball, and its title under it. Two or more sit side by side. */
 .rb-card :is(.rb-video, .rb-asset) {
@@ -341,6 +341,10 @@
 .rb-video-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0 4px; }
 .rb-video-text strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ds-ink); font-size: 14.5px; font-weight: 800; line-height: 1.3; }
 .rb-video-text small { color: var(--ds-muted); font-size: 13px; line-height: 1.35; }
+/* A page has no picture to show, so it is one row: its mark, its title and the way to open it. */
+.rb-card .rb-asset[data-kind="page"] { flex-direction: row; align-items: center; gap: 12px; padding: 10px 12px; }
+.rb-asset[data-kind="page"] .rb-mark { color: var(--ds-link); }
+.rb-asset[data-kind="page"] .rb-video-text { padding: 0; }
 .rb-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
 .rb-gallery > :is(.rb-video, .rb-asset) { max-width: none; }
 
@@ -396,7 +400,8 @@
   cursor: pointer;
 }
 .rb-code-bar button:focus-visible { outline: 3px solid var(--ds-link); outline-offset: 2px; }
-.rb-code pre { margin: 0; padding: 10px 14px 14px; overflow-x: auto; color: var(--ds-ink); font-family: var(--ds-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 13px; line-height: 1.55; }
+.rb-code pre { margin: 0; padding: 10px 14px 14px; overflow-x: auto; color: var(--ds-ink); }
+.rb-code :is(pre, code) { font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 /* Tabs: a well with the open tab as a white pill, as on Approvals. */
 .rb-tabs { display: flex; flex-direction: column; gap: 12px; min-width: 0; }

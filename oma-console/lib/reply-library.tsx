@@ -116,8 +116,21 @@ function noted<T extends { description: string }>(base: T, description: string):
 }
 
 const shared = dashboard.components;
+type View = ComponentType<{ props: Record<string, unknown>; renderNode: (value: unknown) => ReactNode }>;
+
+/**
+ * The dashboard's own root, around one part: it adds the parts' style classes, the theme and the compare state, which
+ * the parts read and which only the root provides. Its page padding is taken off in `reply-blocks.css`.
+ */
+const DashboardRoot = shared.Dashboard.component as View;
+function InDashboard({ children }: { children: ReactNode }) {
+  return <div className="rb-chart"><DashboardRoot props={{ children: [children] }} renderNode={() => children} /></div>;
+}
+
+const KpisView = shared.Kpis.component as View;
 const d = {
-  Kpis: noted(shared.Kpis, "A row of 2 to 6 headline numbers as tiles, each with its change."),
+  Kpis: { ...noted(shared.Kpis, "A row of 2 to 6 headline numbers as tiles, each with its change."),
+    component: ((input) => <InDashboard><KpisView {...input} /></InDashboard>) as typeof shared.Kpis.component },
   Kpi: noted(shared.Kpi, "One headline number, only inside Kpis. value is the raw number with its format; previous is the same measure one period earlier, so the tile shows the change. hint is a short subtitle. chart is at most one Trend, Progress, Split or States. A short text value, such as a status, takes no format or previous."),
   Trend: noted(shared.Trend, "A Kpi's sparkline: 7 to 13 points, oldest first."),
   Progress: noted(shared.Progress, "A Kpi's progress toward its target."),
@@ -136,7 +149,7 @@ const d = {
   Column: noted(shared.Column, "One column of a Table: its label and one value per row. kind: primary for the bold first column such as a name, number, bar for a number with a bar, delta for a change coloured by goodWhen, badge for a status, chip for a category, date as \"2026-11-08\", link for an address, progress for 0 to 100."),
   Card: shared.Card,
 };
-const DashboardCard = d.Card.component as ComponentType<{ props: Record<string, unknown>; renderNode: (value: unknown) => ReactNode }>;
+const DashboardCard = d.Card.component as View;
 
 const Chart = defineComponent({
   name: "Chart",
@@ -146,9 +159,9 @@ const Chart = defineComponent({
     content: z.array(z.union([d.TimeSeries.ref, d.Bars.ref, d.Donut.ref, d.Funnel.ref, d.Leaderboard.ref, d.Goal.ref, d.Table.ref])).min(1).max(3),
     subtitle: words(120).optional(),
   }),
-  component: ({ props, renderNode }) => <div className="rb-chart">
+  component: ({ props, renderNode }) => <InDashboard>
     <DashboardCard props={{ title: props.title, subtitle: props.subtitle, content: props.content, width: "full" }} renderNode={renderNode} />
-  </div>,
+  </InDashboard>,
 });
 
 /* Media: pictures come from the workspace or from YouTube's stills, never from an address the model writes. */

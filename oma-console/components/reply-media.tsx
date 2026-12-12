@@ -63,16 +63,21 @@ export function AssetBlock({ campaign, name }: { campaign: string; name: string 
   if (failed) return <p className="rb-note">Couldn’t show this preview. It may have been deleted.</p>;
   if (!info) return <div className="rb-asset" aria-busy="true"><span className="rb-still" data-empty="" /><span className="rb-video-text"><small>Loading…</small></span></div>;
   const path = info.src.split("?")[0];
+  const text = <span className="rb-video-text"><strong>{info.title}</strong><small>Open the preview</small></span>;
   // The preview modal opens on any link to a preview, in place.
-  return <Link className="rb-asset" href={`/previews/${campaign}/${name}`}>
-    <span className="rb-still" data-empty={imageFile.test(path) || videoFile.test(path) ? undefined : ""}>
+  const href = `/previews/${campaign}/${name}`;
+  if (!imageFile.test(path) && !videoFile.test(path)) {
+    return <Link className="rb-asset" data-kind="page" href={href}>
+      <span className="rb-mark"><FileText size={18} strokeWidth={2.2} aria-hidden="true" /></span>{text}
+    </Link>;
+  }
+  return <Link className="rb-asset" href={href}>
+    <span className="rb-still">
       {/* eslint-disable-next-line @next/next/no-img-element -- a signed preview file of this Console */}
-      {imageFile.test(path) && <img src={info.src} alt={info.title} loading="lazy" />}
-      {videoFile.test(path) && <video src={info.src} preload="metadata" muted playsInline />}
-      {!imageFile.test(path) && !videoFile.test(path) && <FileText size={26} strokeWidth={2} aria-hidden="true" />}
-      {videoFile.test(path) && <i aria-hidden="true"><Play size={16} strokeWidth={2.6} fill="currentColor" /></i>}
+      {imageFile.test(path) ? <img src={info.src} alt={info.title} loading="lazy" />
+        : <><video src={info.src} preload="metadata" muted playsInline /><i aria-hidden="true"><Play size={16} strokeWidth={2.6} fill="currentColor" /></i></>}
     </span>
-    <span className="rb-video-text"><strong>{info.title}</strong><small>Open the preview</small></span>
+    {text}
   </Link>;
 }
 
