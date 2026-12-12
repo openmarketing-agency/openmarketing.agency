@@ -127,7 +127,7 @@ test("Only a YouTube video link gives a still", () => {
 });
 
 test("A reply's program draws as Harbor components, and the OMA blocks wait for the workspace", () => {
-  const program = splitReply(replyExamples[1].reply).program!;
+  const program = splitReply(replyExamples[2].reply).program!;
   const html = renderToStaticMarkup(createElement(ReplyBlocksProvider,
     { ask: () => {}, read: async () => ({ ok: true as const, data }), version: 1 },
     createElement(ReplyView, { source: program, streaming: false })));
@@ -148,7 +148,7 @@ test("A reply's program draws as Harbor components, and the OMA blocks wait for 
   assert.match(facts, /<h4 class="rb-eyebrow">What went out yesterday<\/h4>/, "the block says what it lists");
   assert.match(facts, /<button type="button" disabled="">Why did r\/selfhosted do best\?/, "no chips to click while the chat can't send");
 
-  const groups = renderToStaticMarkup(createElement(ReplyView, { source: splitReply(replyExamples[2].reply).program!, streaming: false }));
+  const groups = renderToStaticMarkup(createElement(ReplyView, { source: splitReply(replyExamples[3].reply).program!, streaming: false }));
   assert.match(groups, /<section class="rb-section"><h4>What works<\/h4>/, "each group has its heading");
   assert.match(groups, /<h4>What needs work<\/h4>/);
   assert.doesNotMatch(groups, /data-numbered/, "points of equal weight get dots, not numbers");
@@ -156,7 +156,7 @@ test("A reply's program draws as Harbor components, and the OMA blocks wait for 
   assert.match(groups, /class="rb-icon" data-tone="warning"/);
   assert.match(groups, /class="rb-icon" data-tone="bad"/);
 
-  const videos = renderToStaticMarkup(createElement(ReplyView, { source: splitReply(replyExamples[3].reply).program!, streaming: false }));
+  const videos = renderToStaticMarkup(createElement(ReplyView, { source: splitReply(replyExamples[4].reply).program!, streaming: false }));
   assert.match(videos, /class="rb-gallery"/);
   assert.match(videos, /<a class="rb-video" href="https:\/\/www.youtube.com\/watch\?v=Aa1Bb2Cc3Dd" target="_blank" rel="noopener noreferrer">/);
   assert.match(videos, /src="https:\/\/i.ytimg.com\/vi\/Aa1Bb2Cc3Dd\/hqdefault.jpg"/);
