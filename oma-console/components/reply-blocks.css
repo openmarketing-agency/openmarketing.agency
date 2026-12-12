@@ -298,7 +298,9 @@
 /* Approvals' own card, open in the chat under its row: a white slab inset in a well, at the reply's width. */
 .rb-oma > ul > li.rb-open { display: block; min-height: 0; padding: 4px 0 10px; border-top: 0; }
 .rb-review.ap-d { gap: 14px; padding: 16px; border-radius: 18px; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.08), 0 12px 26px -20px rgba(10, 37, 48, 0.5); }
-.rb-review .nprev, .rb-review .native-preview { max-width: 100%; }
+/* A long draft, such as a newsletter, scrolls inside the card, so Approve stays near; the title fits a chat. */
+.rb-review .ap-look > * { max-width: 100%; max-height: 520px; overflow-y: auto; }
+.rb-review .q-h { font-size: 19px; line-height: 1.25; }
 .rb-post[data-review] { padding: 6px; background: transparent; box-shadow: none; }
 
 /* What the person just did in a card: one green line. */
