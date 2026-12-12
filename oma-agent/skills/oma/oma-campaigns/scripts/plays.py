@@ -735,15 +735,38 @@ def build_catalog(valid: dict, plays: dict, vocab) -> dict:
 
 # --------------------------------------------------------------------------- scheduling
 
-def schedule_for(cadence: str, seed: str, local_hours: bool):
-    """Native cron expression for a cadence, with a minute and hour spread by seed."""
+def _count_unit(cadence: str):
     match = SCHEDULABLE.match(cadence or "")
     if not match:
         return None
     if match.group(1):
-        count, unit = int(match.group(1)), match.group(2)
-    else:
-        count, unit = 1, {"hourly": "hour", "daily": "day", "weekly": "week", "monthly": "month"}[cadence]
+        return int(match.group(1)), match.group(2)
+    return 1, {"hourly": "hour", "daily": "day", "weekly": "week", "monthly": "month"}[cadence]
+
+
+_PER_DAY = {"hour": 24, "day": 1, "week": 1 / 7, "month": 1 / 30, "quarter": 1 / 91}
+
+
+def per_day(cadence) -> float:
+    """How many times a day a cadence comes due; 0 for per_event, once, custom or unknown."""
+    parsed = _count_unit(cadence) if isinstance(cadence, str) else None
+    return parsed[0] * _PER_DAY[parsed[1]] if parsed else 0.0
+
+
+def review_cadence(cadence: str) -> str:
+    """The team lead's review runs at least daily, so work that comes due is queued on time. A faster or custom
+    cadence is kept; how much faster is the campaign's call, from its plan."""
+    if _count_unit(cadence) is None:
+        return cadence
+    return cadence if per_day(cadence) >= 1 else "daily"
+
+
+def schedule_for(cadence: str, seed: str, local_hours: bool):
+    """Native cron expression for a cadence, with a minute and hour spread by seed."""
+    parsed = _count_unit(cadence)
+    if parsed is None:
+        return None
+    count, unit = parsed
     h = int(hashlib.sha256(seed.encode("utf-8")).hexdigest(), 16)
     minute = h % 60
     if minute in (0, 30):
@@ -1292,14 +1315,19 @@ def cmd_jobs(args) -> int:
         if aid != only:
             continue
         prompt = build_prompt(cid, job, owner == "orchestrator", cfg_path, play_path, str(ref), sources, board)
-        cadence = str(job.get("cadence"))
+        play_cadence = str(job.get("cadence"))
+        cadence = (review_cadence(play_cadence)
+                   if job.get("id") == "campaign-review" and owner == "orchestrator" else play_cadence)
         schedule = schedule_for(cadence, schedule_seed(home, cid, str(job.get("id"))), bool(args.timezone))
         if schedule:
             declaration = {"id": job.get("id"), "schedule": schedule}
             if args.timezone:
                 declaration["timezone"] = args.timezone
             declaration["prompt"] = prompt
-            out["scheduled"].append({"agent": aid, "cadence": cadence, "job": declaration})
+            entry = {"agent": aid, "cadence": cadence, "job": declaration}
+            if cadence != play_cadence:
+                entry["play_cadence"] = play_cadence
+            out["scheduled"].append(entry)
         else:
             if job.get("schedule_note"):
                 reason = job["schedule_note"]

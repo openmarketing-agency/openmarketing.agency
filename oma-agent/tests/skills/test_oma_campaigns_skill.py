@@ -1587,6 +1587,30 @@ def test_social_play_drafts_hourly_jobs_without_installing(bundle, run_campaign_
     assert not (home / "profiles").exists()
 
 
+@pytest.mark.parametrize("play,cadence,raised_from", [
+    ("seo-blog-engine", "daily", "weekly"),  # two articles a week: the weekly review now runs every day
+    ("organic-social", "daily", None),       # already daily: kept
+    ("comment-to-dm", "hourly", None),       # faster than daily: kept
+])
+def test_team_lead_review_runs_at_least_daily(bundle, run_campaign_script, play, cadence, raised_from):
+    from hermes_cli._startup_fast import project_root_str
+
+    home, _, _ = bundle
+    root = Path(project_root_str())
+    result = run_campaign_script(root / "skills/oma/oma-campaigns/scripts/plays.py", "jobs", "demo", "--home",
+                                 str(home), "--json", "--play", play, "--agent", "orchestrator",
+                                 "--sources", "Verified sources", PYTHONPATH=str(root))
+    assert result.returncode == 0, result.stdout + result.stderr
+    scheduled = {entry["job"]["id"]: entry for entry in json.loads(result.stdout)["scheduled"]}
+    review = scheduled["campaign-review"]
+    assert review["cadence"] == cadence and review.get("play_cadence") == raised_from
+    assert review["job"]["schedule"].split()[2:] == ["*"] * 3
+    # Only the team lead's review is raised; the weekly performance review keeps its cadence.
+    if "performance-review" in scheduled:
+        assert scheduled["performance-review"]["cadence"] == "weekly"
+        assert "play_cadence" not in scheduled["performance-review"]
+
+
 def test_play_accepts_connector_writes_without_a_channel_allowlist(bundle, run_campaign_script):
     import hermes_yaml as yaml
 
