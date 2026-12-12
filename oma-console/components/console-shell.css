@@ -187,6 +187,11 @@
 .workbench-chat-expand:not(.ds-cushion):hover { background: var(--ds-well); color: var(--ds-ink); }
 .workbench-chat-expand:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: 2px; }
 .workbench-chat .chat-page-heading { padding-right: 104px; }
+/* Beside a page the chat is a panel, as "Ask the agents" is on a campaign: inset from the card's edge, with the
+   expand and minimize buttons beside its title. */
+.workbench-chat .runtime-chat[data-panel] { box-sizing: border-box; padding: 18px 18px 16px; }
+.workbench-chat .runtime-chat[data-panel] .chat-ask-heading { padding-right: 76px; }
+.workbench-chat:has(.runtime-chat[data-panel]) :is(.workbench-chat-fold, .workbench-chat-expand) { top: 20px; }
 
 /* Expanded: the chat takes the page as one centred column, the way "Ask the agents" is drawn. */
 @media (min-width: 1001px) {
@@ -351,6 +356,7 @@
   /* Phones switch between the page and the chat with the top bar's button instead of minimizing. */
   .workbench-chat-fold, .workbench-chat-expand { display: none; }
   .workbench .workbench-chat .chat-page-heading { padding-right: 24px; }
+  .workbench .workbench-chat .runtime-chat[data-panel] .chat-ask-heading { padding-right: 0; }
 }
 
 /* In the phone drawer the rail is open and fills the sheet. */
@@ -371,6 +377,8 @@
 @media (max-width: 520px) {
   .workbench-chat :is(.chat-page-heading, .runtime-chat-history, .runtime-messages) { padding-inline: 14px; }
   .workbench-chat .runtime-message { max-width: 100%; }
+  .workbench-chat .runtime-chat[data-panel] { padding: 14px 14px 12px; }
+  .workbench-chat .runtime-chat[data-panel] :is(.chat-page-heading, .runtime-chat-history, .runtime-messages) { padding-inline: 0; }
 }
 
 /* Give the transcript and composer room to scroll when the keyboard or a short window reduces space. */

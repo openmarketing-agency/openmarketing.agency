@@ -10,11 +10,20 @@ import { CircleAlert, LogOut, Maximize2, Menu, MessageSquare, Minimize2, Minus, 
 import { logoutAction } from "@/app/actions/auth";
 import { PreviewModal } from "@/components/preview-modal";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { CampaignChatContext, type CampaignChat } from "@/components/campaign-chat-context";
 import { CrewAvatar, Cushion } from "@/components/design-system";
 import { chatMinimizedCookieValue, chatPageHref, chatPagePath, chatReturnHref } from "@/lib/chat-panel";
 import { RailNavigate } from "@/components/rail-navigate";
 import { railDestinationOf, railGroups, type RailId } from "@/lib/console-rail";
 import "./console-shell.css";
+
+/**
+ * The workspace chat beside each page, drawn as "Ask the agents" is on a campaign: OMA's face and name, soft bubbles,
+ * and the saved chats under the title. The shell's own buttons take the chat to its page or fold it away.
+ */
+const sideChat: CampaignChat = {
+  crew: [], expanded: false, toggleExpanded: () => undefined, fixed: true, heading: "Ask OMA", agentName: "OMA", face: "lead", history: true,
+};
 
 /** The rail's icons, drawn as in the design: 20px, 2px strokes (2.3 on the current page). */
 const icons: Record<RailId, ReactNode> = {
@@ -221,9 +230,9 @@ function ConsoleFrame({ email, brand, children, conversation, chatMinimized, pat
               aria-expanded={!minimized} aria-label={minimized ? "Open chat" : "Minimize chat"} title={minimized ? "Open chat" : "Minimize chat"}
               onClick={() => fold(!minimized)}>
               {minimized ? <>
-                <CrewAvatar role="lead" size={44} title="oma-agent" className="workbench-chat-launcher-face" />
+                <CrewAvatar role="lead" size={44} title="OMA" className="workbench-chat-launcher-face" />
                 <span className="workbench-chat-launcher-copy" aria-hidden="true">
-                  <strong>Ask oma-agent</strong><span>Plan, write or check anything</span>
+                  <strong>Ask OMA</strong><span>Plan, write or check anything</span>
                 </span>
                 <span className="workbench-chat-launcher-go" aria-hidden="true"><MessageSquare size={18} strokeWidth={2.2} /></span>
               </> : <Minus size={18} strokeWidth={2.4} aria-hidden="true" />}
@@ -244,7 +253,10 @@ function ConsoleFrame({ email, brand, children, conversation, chatMinimized, pat
                   aria-label="Expand chat" title="Open the chat on its own page">
                   <Maximize2 size={16} strokeWidth={2.4} aria-hidden="true" />
                 </Link>)}
-            <div id="workspace-conversation-body" className="workbench-chat-body">{conversation}</div>
+            {/* The chat page is the chat itself, with its own big heading; beside a page the chat is a panel. */}
+            <div id="workspace-conversation-body" className="workbench-chat-body">
+              {chatPage ? conversation : <CampaignChatContext.Provider value={sideChat}>{conversation}</CampaignChatContext.Provider>}
+            </div>
           </aside>}
         </main>
       </div>
