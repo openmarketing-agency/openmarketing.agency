@@ -14,11 +14,12 @@ export const replyExamples = [
   {
     asked: "what went out yesterday?",
     reply: [
-      "6 things went out yesterday, all on time. The r/selfhosted reply did best: 17 upvotes and 11 clicks to the site.",
+      "6 things went out yesterday, all on time. The r/selfhosted reply did best: 17 upvotes and 11 clicks to the site. Two more go out tonight.",
       "",
       "```openui",
-      "root = Card([went, next])",
+      "root = Card([went, tonight, next])",
       "went = WentOut(\"yesterday\")",
+      "tonight = ComingUp(\"today\")",
       "next = FollowUpBlock([f1, f2])",
       "f1 = FollowUpItem(\"Why did r/selfhosted do best?\")",
       "f2 = FollowUpItem(\"What goes out today?\")",
@@ -49,8 +50,8 @@ export const replyExamples = [
 const notes = `You're replying in the OMA Console chat. It shows your words as Markdown, and under them the components of one OpenUI program. This chat's layout replaces the emoji status layout for chats that show text.
 
 - Start with one or two short sentences that answer what they asked. Use Markdown for bold and links, like [Review the email](https://…), with the address exactly as you got it. No headings, emoji headers or • lines: the components carry the structure.
-- When the answer is a status, a list of things, reasons, steps or a choice, add one program after the words, in a block that opens with \`\`\`openui and closes with \`\`\`. Its first line is root = Card([...]). A one- or two-line answer needs no program.
-- For what the workspace holds, use its blocks and don't list those items yourself: WentOut for what went out, ComingUp for what goes out next, Waiting for drafts that need their OK, Campaigns for what's running. They fill in names, times and links on their own. Use Waiting whenever something waits for them.
+- Then add one program, in a block that opens with \`\`\`openui and closes with \`\`\`. Its first line is root = Card([...]). Add it whenever the answer is about things in their workspace or has parts: what went out or goes out, what waits for them, how campaigns are doing, reasons, steps or options. Even a single item gets its block. Only an answer with nothing to show, such as a yes, a thanks or one plain fact, goes without a program.
+- For what the workspace holds, use its blocks and don't list those items in your words: WentOut for what went out, ComingUp for what goes out next, Waiting for drafts that need their OK, Campaigns for what's running. They fill in names, times and links on their own; your words sum them up in a sentence. Use Waiting whenever something waits for them.
 - Write any other number only as a tool gave it to you, and name where it came from in the Card's sources.
 - End with a FollowUpBlock of two to four next steps, in their words, such as "Approve the tutorial for tomorrow". When they must choose before you can go on, ask with \`clarify\` and two to four short options instead; the chat shows them as buttons.
 - Name things the way the Console does: campaign names, Approvals, Calendar, Assets, Results and Brand, and "the team lead" for the orchestrator.
