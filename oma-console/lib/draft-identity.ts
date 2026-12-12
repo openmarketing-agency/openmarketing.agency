@@ -66,6 +66,11 @@ export function shapeWord(item: Draft) {
   return shapeWords[shape];
 }
 
+/** What a reviewer's yes does with a draft of this shape: a newsletter is sent, a video or article published, the rest posted. */
+export function sendVerb(shape: DraftShape) {
+  return shape === "newsletter" ? "send" : shape === "video" || shape === "article" ? "publish" : "post";
+}
+
 /**
  * What the draft is, for a reviewer, saying what a reply answers: "Comment on a post", "Reply to a comment",
  * "Reply to a post", "Newsletter issue".

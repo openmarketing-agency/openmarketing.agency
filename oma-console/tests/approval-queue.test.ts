@@ -8,9 +8,10 @@ import { createElement, useContext, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import {
-  approveLabel, approvedLine, headLine, heldOnReviewer, queueRows, rowTimes, type Row,
+  approveLabel, approvedLine, headLine, heldOnReviewer, missedTimeLine, queueRows, rowTimes, sameTimeAhead, type Row,
 } from "../app/(console)/(workspace)/approvals/queue";
 import { CampaignChatContext } from "../components/campaign-chat-context";
+import { missedTime } from "../lib/campaign-overview";
 import { draftEditorPath } from "../lib/console-links";
 import { draftAboutPrefix, draftThreadId } from "../lib/draft-chat";
 import { draftHeadline, shapeLabel } from "../lib/draft-identity";
@@ -19,10 +20,13 @@ import type { BlockedTask } from "../lib/server/blocked-tasks";
 
 // The pages' server actions need a request, and these tests render without one.
 const require = createRequire(import.meta.url);
+// The reader's clock: null as on the server, unless a test sets the minute it reads the page at.
+let clock: number | null = null;
 for (const [path, exports] of Object.entries<Record<string, unknown>>({
   "../app/actions/workspace.ts": { updateCampaignPublicationAction: async () => ({}) },
   "../app/actions/tasks.ts": { answerBlockedTask: async () => ({}) },
   "../app/actions/chat.ts": { sendChatMessage: async () => ({ ok: true }) },
+  "../components/use-now.ts": { useNow: () => clock },
 })) {
   const resolved = require.resolve(path);
   const stub = new Module(resolved);
@@ -33,6 +37,7 @@ for (const [path, exports] of Object.entries<Record<string, unknown>>({
 const { ApprovalQueue } = require("../app/(console)/(workspace)/approvals/approval-queue.tsx") as
   typeof import("../app/(console)/(workspace)/approvals/approval-queue");
 const { DraftEditor } = require("../components/draft-editor.tsx") as typeof import("../components/draft-editor");
+const { CampaignOverviewPanel } = require("../components/campaign-overview.tsx") as typeof import("../components/campaign-overview");
 
 /** The panes refresh the page after an action, so they render inside the app router. */
 function render(element: ReactElement) {
@@ -252,6 +257,67 @@ test("orders the queue and says what Approve does and when", () => {
   if (task.type !== "task") throw new Error("expected a task row");
   const paused = { ...task, task: { ...task.task, stopped: true, block: { event: 3, options: [], at: Date.parse("2035-01-01T06:00:00+00:00") / 1000 } } };
   assert.deepEqual(rowTimes(paused, now + 3_600_000), { short: "3 h", long: "paused for 3 hours" }, "a paused task waits from when it was paused");
+});
+
+test("a draft whose time passed says so: Approve sends it now, or the reviewer picks a new time", () => {
+  // A day after it was due, and an hour either side of now stays the same day in every time zone.
+  const now = Date.parse("2035-01-02T06:00:00+00:00");
+  const issue = (id: string, status: CampaignPublication["status"], extra: Partial<CampaignPublication> = {}) =>
+    publication(id, status, "Presentation Pulse", { platform: "listmonk", ...extra });
+  const late = issue("n8", "pending_approval", { scheduledAt: "2035-01-01T06:00:00+00:00" });
+  assert.equal(missedTime(late, now), Date.parse("2035-01-01T06:00:00+00:00"));
+  assert.equal(missedTime({ ...late, status: "approved" }, now), null, "only a draft still waiting for approval is late");
+  assert.equal(missedTime({ ...late, kind: "directory-listing" }, now), null);
+  assert.equal(approveLabel(late, now), "Approve and send now");
+  assert.equal(approveLabel({ ...late, platform: "linkedin" }, now), "Approve and post now");
+  assert.match(approvedLine(late, now), /^Approved\. The publisher sends it in a few minutes\.$/);
+
+  assert.match(missedTimeLine(late, [], now), /^It was due yesterday at [^.]+\. Send it now, or pick a new time\.$/);
+  assert.match(missedTimeLine({ ...late, scheduledAt: "2035-01-02T05:00:00+00:00" }, [], now), /^It was due today at /);
+  assert.match(missedTimeLine({ ...late, platform: "linkedin" }, [], now), /\. Post it now, or pick a new time\.$/);
+  assert.equal(missedTimeLine({ ...late, scheduledAt: "2035-01-02T09:00:00+00:00" }, [], now), "", "a time still ahead says nothing");
+
+  // Sending it now would make two in a day, so the line names the other one.
+  const tonight = issue("n9", "approved", { scheduledAt: "2035-01-02T07:00:00+00:00" });
+  assert.match(missedTimeLine(late, [late, tonight], now), /\. Send it now, or pick a new time\. Another newsletter from this campaign is set for today at [^.]+\.$/);
+  const sent = issue("n7", "published", { result: { providerId: "7", url: "", publishedAt: "2035-01-02T05:00:00+00:00" } });
+  assert.match(missedTimeLine(late, [tonight, sent], now), /\. Another newsletter from this campaign went out today at [^.]+\.$/);
+  const post = issue("p1", "approved", { platform: "linkedin", scheduledAt: "2035-01-02T07:00:00+00:00" });
+  assert.doesNotMatch(missedTimeLine(late, [post], now), /Another/, "only the same kind on the same channel counts");
+  assert.doesNotMatch(missedTimeLine(late, [{ ...tonight, scheduledAt: "2035-01-03T07:00:00+00:00" }], now), /Another/);
+
+  assert.deepEqual(rowTimes({ type: "draft", key: "c/n8", campaignId: "c", entry: { campaignId: "c", campaignName: "C", publication: late } }, now),
+    { short: "1 d late", long: "was due 1 day ago" });
+  // A new time starts at its own time of day, on the first day that is still ahead.
+  const due = new Date("2035-01-01T14:45:00+00:00");
+  assert.equal(sameTimeAhead(due, Date.parse("2035-01-02T04:08:00+00:00")).getTime(), Date.parse("2035-01-02T14:45:00+00:00"));
+  assert.equal(sameTimeAhead(due, Date.parse("2035-01-02T15:00:00+00:00")).getTime(), Date.parse("2035-01-03T14:45:00+00:00"));
+
+  // The open card says it above its buttons, and offers a new time where Post now would repeat Approve.
+  const editable = { ...late, scheduleEditable: true, canPostNow: true };
+  clock = now;
+  try {
+    const html = render(createElement(ApprovalQueue, { groups: [{ id: "news", name: "Newsletter", skipped: 0, items: [tonight, editable] }],
+      initial: { campaignId: "news", publicationId: "n8" } }));
+    assert.match(html, /<p class="ap-note" data-tone="late">It was due yesterday at [^<]+\. Another newsletter from this campaign is set for today at [^<]+\.<\/p><div class="ap-acts">/);
+    assert.match(html, /class="cb pri q-cush"><svg[^]*?<\/svg>Approve and send now<\/button>/);
+    assert.match(html, /<div class="ap-time"><span>Was due <time /);
+    assert.match(html, />Pick a new time<\/button>/);
+    assert.doesNotMatch(html, />Post now</);
+    assert.match(html, /<span class="np-chip"><svg[^]*?<\/svg><span>When you approve it<\/span><\/span>/, "the email's send time too");
+    assert.match(html, /<span>1 d late<\/span>/, "the list marks it late too");
+
+    // The campaign page's card for the same draft says it too, and sends to Approvals for a new time.
+    const page = render(createElement(CampaignOverviewPanel, {
+      campaignId: "news", publications: [late], missingTools: [], agents: {}, update: async () => ({}), blockers: { items: [], more: 0 },
+      tasks: { answer: async () => ({}), operate: async () => ({}) }, crew: ["Team lead"], running: false,
+    }));
+    assert.match(page, /<span data-late="true">was due yesterday at [^<]+<\/span>/);
+    assert.match(page, /href="\/approvals\/news\/n8"[^>]*>Pick a new time<\/a>/);
+    assert.match(page, /<\/svg>Approve and send now<\/button>/);
+  } finally {
+    clock = null;
+  }
 });
 
 test("names what each draft is, and gives it its own editor and chat thread", () => {

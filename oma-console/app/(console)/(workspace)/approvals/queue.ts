@@ -5,8 +5,10 @@
  * look at why they didn't go out.
  */
 
-import { goesOutAt, shortWhen } from "@/lib/campaign-overview";
-import { answersSomeone, draftChannel, draftPlace, draftShape, draftSummary, personName } from "@/lib/draft-identity";
+import { goesOutAt, missedTime, shortWhen, wasDueAt } from "@/lib/campaign-overview";
+import {
+  answersSomeone, draftChannel, draftPlace, draftShape, draftSummary, personName, sendVerb, shapeWord,
+} from "@/lib/draft-identity";
 import { platformName } from "@/lib/publication-labels";
 import type { CampaignPublication, CampaignPublicationGroup } from "@/lib/server/agent-publications";
 import type { BlockedTask } from "@/lib/server/blocked-tasks";
@@ -137,6 +139,10 @@ export function rowTimes(row: Row, now: number): { short: string; long: string }
     const verb = shape === "newsletter" ? "goes to subscribers" : shape === "video" || shape === "article" ? "goes live" : "goes out";
     return { short: shortWhen(new Date(at), new Date(now)), long: `${verb} ${goesOutAt(new Date(at), new Date(now))}` };
   }
+  // Its time passed while it waited: it goes out the moment it's approved, unless the reviewer picks a new time.
+  if (at !== null && toApprove(item) && missedTime(item, now) !== null) {
+    return { short: `${shortWait(at, now)} late`, long: `was due ${spelledWait(at, now)} ago` };
+  }
   const posted = answersSomeone(draftShape(item)) ? time(item.target?.postedAt) : null;
   if (posted !== null) {
     const them = item.target ? personName(item.platform, item.target) : "";
@@ -155,15 +161,47 @@ export function rowSummary(row: Row) {
   return isSubmission(item) ? (item.content.title || draftSummary(item)) : draftSummary(item);
 }
 
-/** What the Approve button says: what happens, and when. */
+/** What the Approve button says: what happens, and when. A time that has passed doesn't wait, so it says "now". */
 export function approveLabel(item: CampaignPublication, now: number) {
   const shape = draftShape(item);
   if (shape === "listing" || shape === "launch") return "Approve and submit";
   if (shape === "pull-request") return "Approve and open it";
   const at = time(item.scheduledAt);
-  if (at === null || at <= now) return "Approve";
-  const verb = shape === "newsletter" ? "send" : shape === "video" || shape === "article" ? "publish" : "post";
-  return `Approve and ${verb} ${shortWhen(new Date(at), new Date(now))}`;
+  if (at === null) return "Approve";
+  return `Approve and ${sendVerb(shape)} ${at <= now ? "now" : shortWhen(new Date(at), new Date(now))}`;
+}
+
+/**
+ * What a draft whose time has passed says above its buttons, or "" while its time is ahead: when it was due, and the
+ * two ways on. Sending it now can make two of a kind in one day, so it also names another of the campaign's that went
+ * out today or is set for later today: "It was due yesterday at 8:30 PM. Send it now, or pick a new time. Another
+ * newsletter from this campaign is set for today at 8:30 PM."
+ */
+export function missedTimeLine(item: CampaignPublication, others: CampaignPublication[], now: number) {
+  const at = missedTime(item, now);
+  if (at === null) return "";
+  const shape = draftShape(item);
+  const verb = sendVerb(shape);
+  const line = `It was due ${wasDueAt(new Date(at), new Date(now))}. ${verb[0].toUpperCase()}${verb.slice(1)} it now, or pick a new time.`;
+  // Replies answer someone, so several in a day are normal.
+  if (answersSomeone(shape)) return line;
+  const today = new Date(now).toDateString();
+  const onToday = (when: number | null): when is number => when !== null && new Date(when).toDateString() === today;
+  const alike = others.filter((other) => other.id !== item.id && draftShape(other) === shape && draftChannel(other) === draftChannel(item));
+  const went = alike.map((other) => other.status === "published" ? time(other.result?.publishedAt) : null).filter(onToday);
+  const set = alike.map((other) => other.status === "approved" || other.status === "pending_approval" ? time(other.scheduledAt) : null)
+    .filter((when): when is number => onToday(when) && when > now);
+  const another = `Another ${shapeWord(item)} from this campaign`;
+  if (went.length) return `${line} ${another} went out today ${goesOutAt(new Date(Math.min(...went)), new Date(now))}.`;
+  if (set.length) return `${line} ${another} is set for today ${goesOutAt(new Date(Math.min(...set)), new Date(now))}.`;
+  return line;
+}
+
+/** A passed time's own time of day, on the first day it is still ahead: where picking a new time starts. */
+export function sameTimeAhead(at: Date, now: number) {
+  const next = new Date(at);
+  while (next.getTime() <= now) next.setDate(next.getDate() + 1);
+  return next;
 }
 
 /** What the page says once a draft is approved. */

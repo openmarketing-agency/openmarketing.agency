@@ -20,12 +20,15 @@ import { RunView } from "@/components/campaign-run-view";
 import { ToolSyncFailed } from "@/components/campaign-tool-sync";
 import { NativePreview, PlatformMark } from "@/components/native-preview";
 import { useCampaignFeed } from "@/components/use-campaign-feed";
+import { useNow } from "@/components/use-now";
 import {
-  activityDays, comingUp, draftLabels, goesOutAt, justStarted, listingAsk, publicationIssues, waitedFor, waitingForYou, wentOutToday,
+  activityDays, comingUp, draftLabels, goesOutAt, justStarted, listingAsk, missedTime, publicationIssues, waitedFor, waitingForYou,
+  wasDueAt, wentOutToday,
   type ActivityRow, type CampaignBlocker, type ListingAsk, type PublicationIssue, type ScheduledRun,
 } from "@/lib/campaign-overview";
 import { approvalPath, approvalsPath, campaignPath, campaignTasksPath, draftEditorPath, taskPath } from "@/lib/console-links";
 import { draftAboutPrefix } from "@/lib/draft-chat";
+import { draftShape, sendVerb } from "@/lib/draft-identity";
 import { taskTally } from "@/lib/campaign-task-groups";
 import { agentRole } from "@/lib/onboarding-progress";
 import { platformName } from "@/lib/publication-labels";
@@ -521,13 +524,17 @@ function DraftCard({ campaignId, item, pager, update, onDone, onAsk }: {
   }, [approved, onDone, router]);
   const { title } = draftLabels(item);
   const review = approvalPath(campaignId, item.id);
-  const when = item.scheduledAt ? `goes out ${goesOutAt(new Date(item.scheduledAt))}` : "";
+  // Its time passed while it waited: Approve sends it at once, so the card says so and links to a new time in Approvals.
+  const now = useNow();
+  const missed = now === null ? null : missedTime(item, now);
+  const when = missed !== null && now !== null ? `was due ${wasDueAt(new Date(missed), new Date(now))}`
+    : item.scheduledAt ? `goes out ${goesOutAt(new Date(item.scheduledAt))}` : "";
   return (
     <article className="cmp-dcard" aria-live="polite">
       <div className="cmp-dcard-head">
         <PlatformMark platform={item.platform} size={18} />
         <strong>{title}</strong>
-        {when && <span>{when}</span>}
+        {when && <span data-late={missed !== null || undefined}>{when}</span>}
         {pager}
       </div>
       <NativePreview item={item} />
@@ -538,6 +545,7 @@ function DraftCard({ campaignId, item, pager, update, onDone, onAsk }: {
           <Cushion asChild tone="white" className="cmp-act"><Link href={draftEditorPath(campaignId, item.id)}>
             <Pencil size={15} aria-hidden="true" />Edit</Link></Cushion>
           {onAsk && <Cushion type="button" tone="white" className="cmp-act" disabled={pending || approved} onClick={() => onAsk(item)}>Ask for changes</Cushion>}
+          {missed !== null && <Cushion asChild tone="white" className="cmp-act"><Link href={review}>Pick a new time</Link></Cushion>}
           {item.accountChoice === "choose"
             ? <Cushion asChild tone="navy" className="cmp-act"><Link href={review}>Choose account</Link></Cushion>
             : (
@@ -547,7 +555,8 @@ function DraftCard({ campaignId, item, pager, update, onDone, onAsk }: {
                 <input type="hidden" name="schedule_version" value={item.scheduleVersion} />
                 <input type="hidden" name="status" value={item.status} />
                 <Cushion type="submit" tone="navy" className="cmp-act" disabled={pending || approved}>
-                  <Check size={16} strokeWidth={2.6} aria-hidden="true" />{pending ? "Approving…" : "Approve"}
+                  <Check size={16} strokeWidth={2.6} aria-hidden="true" />
+                  {pending ? "Approving…" : missed !== null ? `Approve and ${sendVerb(draftShape(item))} now` : "Approve"}
                 </Cushion>
               </form>
             )}

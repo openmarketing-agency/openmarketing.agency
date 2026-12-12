@@ -204,7 +204,7 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
     return row.type === "issue"
       ? <PublicationBlocker key={row.key} entry={row.entry} head={head} onDone={done} />
       : <DraftReview key={`${row.key}:${publication.revision}`} entry={row.entry} head={head} linked={row.linked}
-        asked={asked[row.key] === publication.revision} onDone={done} />;
+        asked={asked[row.key] === publication.revision} others={groups.find(({ id }) => id === row.campaignId)?.items} onDone={done} />;
   }
 
   return (

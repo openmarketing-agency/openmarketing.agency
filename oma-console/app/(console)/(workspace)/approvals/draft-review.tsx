@@ -1,6 +1,7 @@
 /**
  * One draft open in Approvals, as its platform will show it: why the agent wrote it, a way to change it in the editor
- * or ask the agents for a new version, and Approve, which says when it goes out. A draft opened by its own link that
+ * or ask the agents for a new version, and Approve, which says when it goes out. A draft whose time passed while it
+ * waited says so, since Approve then sends it at once, and offers a new time. A draft opened by its own link that
  * waits on nobody shows where it stands instead.
  */
 
@@ -14,7 +15,7 @@ import { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { NativePreview, characterBudget, titleBudget } from "@/components/native-preview";
 import { canEditCopy } from "@/components/publication-editor";
 import { useNow } from "@/components/use-now";
-import { goesOutAt } from "@/lib/campaign-overview";
+import { goesOutAt, missedTime } from "@/lib/campaign-overview";
 import { draftEditorPath } from "@/lib/console-links";
 import { platformName } from "@/lib/publication-labels";
 import type { CampaignPublication } from "@/lib/server/agent-publications";
@@ -25,7 +26,7 @@ import { canDelete, DeletePublication } from "./delete-publication";
 import { AskBox } from "./detail-parts";
 import { directoryProgress } from "./directory-progress";
 import { ListingSignIn } from "./listing-account";
-import { approveLabel, approvedLine, entryKey, isSubmission, type Entry } from "./queue";
+import { approveLabel, approvedLine, entryKey, isSubmission, missedTimeLine, sameTimeAhead, type Entry } from "./queue";
 import { sendDraftNote } from "./send-note";
 
 const numbers = new Intl.NumberFormat("en");
@@ -54,8 +55,11 @@ function localInput(instant: Date) {
 
 /** The release time, with a way to change it in the reviewer's own time zone, to send it now, and the draft's other
  * quiet actions after them, such as Reject. */
-function Timing({ item, busy, run, children }: {
-  item: CampaignPublication; busy: boolean; run: (form: Record<string, string>, done: (message?: string) => void) => void; children?: ReactNode;
+function Timing({ item, busy, run, late = false, children }: {
+  item: CampaignPublication; busy: boolean; run: (form: Record<string, string>, done: (message?: string) => void) => void;
+  /** Its time passed while it waited for approval. Approve sends it now, so this offers a new time instead of Post now. */
+  late?: boolean;
+  children?: ReactNode;
 }) {
   const zone = useSyncExternalStore(subscribe, browserZone, () => null);
   const id = useId();
@@ -79,11 +83,12 @@ function Timing({ item, busy, run, children }: {
         <button type="submit" className="cb wh sm q-cush" disabled={busy}>Save time</button>
         <button type="button" className="qb" disabled={busy} onClick={() => { setEditing(false); setProblem(""); }}>Cancel</button>
       </form> : <>
-        <span suppressHydrationWarning>{at ? <>Goes out <time dateTime={item.scheduledAt ?? undefined}>{shown || at.toISOString()}</time>{zone ? " your time" : " UTC"}</>
+        <span suppressHydrationWarning>{at ? <>{late ? "Was due" : "Goes out"} <time dateTime={item.scheduledAt ?? undefined}>{shown || at.toISOString()}</time>{zone ? " your time" : " UTC"}</>
           : "Goes out as soon as you approve it."}</span>
         {item.scheduleEditable && <button type="button" className="qb" disabled={busy || !zone}
-          onClick={() => { setValue(at ? localInput(at) : ""); setEditing(true); }}>{at ? "Change time" : "Set a time"}</button>}
-        {item.canPostNow && <button type="button" className="qb" disabled={busy} onClick={() => {
+          onClick={() => { setValue(at ? localInput(late ? sameTimeAhead(at, Date.now()) : at) : ""); setEditing(true); }}>
+          {late ? "Pick a new time" : at ? "Change time" : "Set a time"}</button>}
+        {item.canPostNow && !late && <button type="button" className="qb" disabled={busy} onClick={() => {
           const ask = item.status === "pending_approval"
             ? "Approve this version and send it now? Campaign pauses and publishing checks still apply."
             : "Send this approved draft now? Campaign pauses and publishing checks still apply.";
@@ -96,10 +101,12 @@ function Timing({ item, busy, run, children }: {
   );
 }
 
-export function DraftReview({ entry, head, linked, asked, onDone }: {
+export function DraftReview({ entry, head, linked, asked, others = [], onDone }: {
   entry: Entry; head: ReactNode; linked?: boolean;
   /** The reviewer already asked for changes to this revision. */
   asked: boolean;
+  /** The campaign's other publications: a late draft names another of its kind that goes out the same day. */
+  others?: CampaignPublication[];
   onDone: (message: string) => void;
 }) {
   const { campaignId, publication } = entry;
@@ -116,6 +123,8 @@ export function DraftReview({ entry, head, linked, asked, onDone }: {
   const [account, setAccount] = useState("");
   const pending = status === "pending_approval";
   const choosing = pending && publication.accountChoice === "choose";
+  const late = now !== null && missedTime(publication, now) !== null;
+  const missed = now === null ? "" : missedTimeLine(publication, others, now);
   const budget = characterBudget(publication);
   const titles = titleBudget(publication);
 
@@ -188,6 +197,7 @@ export function DraftReview({ entry, head, linked, asked, onDone }: {
       </select>
       <span>None of the connected accounts matches the brand, so choose the one it goes out from.</span>
     </p>}
+    {missed && <p className="ap-note" data-tone="late">{missed}</p>}
 
     {pending && <div className="ap-acts">
       {rationale && <button type="button" className="qb" onClick={() => setWhy(!why)} aria-expanded={why}>Why this one?</button>}
@@ -202,7 +212,7 @@ export function DraftReview({ entry, head, linked, asked, onDone }: {
     {!pending && canDelete(publication) && <div className="ap-acts">
       <DeletePublication campaignId={campaignId} publication={publication} className="cb wh q-cush ml" onDone={onDone} onError={setError} />
     </div>}
-    {(pending || publication.scheduleEditable || publication.canPostNow) && <Timing item={publication} busy={busy} run={run}>
+    {(pending || publication.scheduleEditable || publication.canPostNow) && <Timing item={publication} busy={busy} run={run} late={late}>
       {pending && <DeletePublication campaignId={campaignId} publication={publication} label="Reject" className="qb ap-reject"
         onDone={onDone} onError={setError} />}
     </Timing>}
