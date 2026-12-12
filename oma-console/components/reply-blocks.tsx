@@ -175,10 +175,12 @@ function campaignName(data: ReplyData, campaign?: string) {
 }
 
 /** The frame of an OMA block: its rows, its empty line, and a link to the page with the rest. */
-function OmaBlock({ label, blocks, rows, empty, more, ready = true }: {
+function OmaBlock({ label, blocks, rows, empty, more, ready = true, publications = true }: {
   label: string;
   /** False until the browser's clock is known: a period needs it. */
   ready?: boolean;
+  /** The rows come from the publication calendar, so a campaign it couldn't read may be missing. */
+  publications?: boolean;
   blocks: ReplyBlocksValue | null;
   rows: (data: ReplyData) => ReactNode[];
   empty: (data: ReplyData) => string;
@@ -194,7 +196,7 @@ function OmaBlock({ label, blocks, rows, empty, more, ready = true }: {
   const shown = rows(data);
   return <div className="rb-oma" aria-label={label}>
     {shown.length ? <ul>{shown}</ul> : <p className="rb-note">{empty(data)}</p>}
-    {data.partial && shown.length > 0 && <p className="rb-note">Some campaigns couldn’t be read, so this may miss a few.</p>}
+    {publications && data.partial && <p className="rb-note">Couldn’t read the publications of every campaign, so this may miss a few.</p>}
     {more && <Link className="rb-more" href={more.href}>{more.label}<ArrowRight size={14} strokeWidth={2.6} aria-hidden="true" /></Link>}
   </div>;
 }
@@ -254,7 +256,7 @@ const stateLabels: Record<ReplyCampaign["state"], { text: string; tone: string }
 
 export function CampaignsBlock() {
   const blocks = useReplyData();
-  return <OmaBlock label="Your campaigns" blocks={blocks}
+  return <OmaBlock label="Your campaigns" blocks={blocks} publications={false}
     rows={(data) => [...data.campaigns]
       .sort((a, b) => Number(b.state === "running") - Number(a.state === "running"))
       .map((campaign) => <li key={campaign.id}>
