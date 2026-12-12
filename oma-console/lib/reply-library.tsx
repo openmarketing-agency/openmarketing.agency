@@ -182,7 +182,7 @@ const Asset = defineComponent({
 
 const Publication = defineComponent({
   name: "Publication",
-  description: "One post, email or reply drawn the way it looks where it goes out, with its status and its next step, filled by the Console. For \"show me tomorrow's post\". id is the publication's ID.",
+  description: "One post, email or reply drawn the way it looks where it goes out, with its status, filled by the Console. While it waits for the person's OK it carries Approve, Ask for changes and Edit, so they can approve it here. For \"show me tomorrow's post\", or one draft you ask them to approve. id is the publication's ID.",
   props: z.object({ campaign: campaignId, id: z.string().max(64).regex(/^[A-Za-z0-9_-]+$/) }),
   component: ({ props }) => <PublicationBlock campaign={props.campaign} id={props.id} />,
 });
@@ -212,14 +212,14 @@ const ComingUp = defineComponent({
 
 const Waiting = defineComponent({
   name: "Waiting",
-  description: "The drafts waiting for the person's OK, as rows with Review, filled by the Console. Use it whenever a draft waits for them.",
+  description: "The drafts waiting for the person's OK, as rows filled by the Console. Review opens a draft in the chat, with Approve and Ask for changes. Use it whenever drafts wait for them.",
   props: z.object({ campaign: campaignId.optional() }),
   component: ({ props }) => <WaitingBlock campaign={props.campaign} />,
 });
 
 const NeedsYou = defineComponent({
   name: "NeedsYou",
-  description: "The tasks an agent stopped on that wait for the person: a question, a review or a step only they can take, each with its link, filled by the Console. Use it whenever such a task waits for them.",
+  description: "The tasks an agent stopped on that wait for the person: a question, a review or a step only they can take, filled by the Console. Answer opens a stopped task in the chat, with the answers its agent offered. Use it whenever such a task waits for them.",
   props: z.object({ campaign: campaignId.optional() }),
   component: ({ props }) => <NeedsYouBlock campaign={props.campaign} />,
 });

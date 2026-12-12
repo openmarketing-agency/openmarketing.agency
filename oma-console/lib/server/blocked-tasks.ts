@@ -42,7 +42,46 @@ export type BlockedTasks = { items: BlockedTask[]; more: number; error?: string 
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
 
-export async function readBlockedTasks(campaigns: { id: string; name: string; board: string }[], load = listWorkspaceTasks,
+type Campaigns = { id: string; name: string; board: string }[];
+
+/** Which campaign owns each board, by the board's key. */
+function owners(boards: TaskBoard[], campaigns: Campaigns) {
+  const owner = new Map<string, { id: string; name: string }>();
+  for (const campaign of campaigns) {
+    const found = campaignBoard(boards, campaign);
+    if (found && !owner.has(found.slug)) owner.set(found.slug, { id: campaign.id, name: campaign.name });
+  }
+  return owner;
+}
+
+/** One blocked task as the card shows it: its plain words, its answers, and the previews it links. */
+async function blockedTask(board: TaskBoard, task: TaskBoard["tasks"][number], campaign: { id: string; name: string } | undefined,
+  read: typeof readWorkspaceTask, previews: typeof readTaskPreviews): Promise<BlockedTask> {
+  const detail = await read(board.slug, task.id).catch(() => undefined);
+  const reason = (detail && blockedReason({ blockReason: detail.blockReason, failure: task.failure }))
+    || detail?.userSummary?.trim() || blockedReason({ blockReason: "", failure: task.failure });
+  const text = blockerText(detail, reason, task.failure);
+  // A person step's instructions are the agent's reason, which the card otherwise folds into its technical details.
+  const details = !text.stopped && reason && squash(reason) !== squash(text.summary) ? reason : undefined;
+  const linked = detail ? await previews([detail.blockReason, ...detail.comments.map(({ body }) => body), detail.body])
+    .catch(() => []) : [];
+  return {
+    board: board.slug, boardName: board.name, id: task.id, title: task.title || "Untitled task", assignee: task.assignee,
+    createdAt: task.createdAt, ...text, ...(details && { details }), ...(linked.length && { previews: linked }),
+    ...(campaign && { campaign }), ...(detail?.block && { block: detail.block }),
+  };
+}
+
+/** One task, as Approvals shows it, while it is still blocked; null once it isn't, or when it isn't on the board. */
+export async function readBlockedTask(campaigns: Campaigns, boardKey: string, id: string, load = listWorkspaceTasks,
+  read = readWorkspaceTask, previews = readTaskPreviews): Promise<BlockedTask | null> {
+  const boards = await load();
+  const board = boards.find(({ slug }) => slug === boardKey);
+  const task = board?.tasks.find((item) => item.id === id && item.status === "blocked");
+  return board && task ? blockedTask(board, task, owners(boards, campaigns).get(board.slug), read, previews) : null;
+}
+
+export async function readBlockedTasks(campaigns: Campaigns, load = listWorkspaceTasks,
   read = readWorkspaceTask, previews = readTaskPreviews): Promise<BlockedTasks> {
   let boards: TaskBoard[];
   try {
@@ -50,29 +89,11 @@ export async function readBlockedTasks(campaigns: { id: string; name: string; bo
   } catch {
     return { items: [], more: 0, error: "Couldn’t load blocked tasks. Refresh to try again." };
   }
-  const owner = new Map<string, { id: string; name: string }>();
-  for (const campaign of campaigns) {
-    const found = campaignBoard(boards, campaign);
-    if (found && !owner.has(found.slug)) owner.set(found.slug, { id: campaign.id, name: campaign.name });
-  }
+  const owner = owners(boards, campaigns);
   const blocked = boards.flatMap((board) => board.tasks.filter(({ status }) => status === "blocked").map((task) => ({ board, task })))
     .sort((a, b) => (a.task.createdAt ?? 0) - (b.task.createdAt ?? 0));
-  const items = await Promise.all(blocked.slice(0, shown).map(async ({ board, task }): Promise<BlockedTask> => {
-    const detail = await read(board.slug, task.id).catch(() => undefined);
-    const reason = (detail && blockedReason({ blockReason: detail.blockReason, failure: task.failure }))
-      || detail?.userSummary?.trim() || blockedReason({ blockReason: "", failure: task.failure });
-    const campaign = owner.get(board.slug);
-    const text = blockerText(detail, reason, task.failure);
-    // A person step's instructions are the agent's reason, which the card otherwise folds into its technical details.
-    const details = !text.stopped && reason && squash(reason) !== squash(text.summary) ? reason : undefined;
-    const linked = detail ? await previews([detail.blockReason, ...detail.comments.map(({ body }) => body), detail.body])
-      .catch(() => []) : [];
-    return {
-      board: board.slug, boardName: board.name, id: task.id, title: task.title || "Untitled task", assignee: task.assignee,
-      createdAt: task.createdAt, ...text, ...(details && { details }), ...(linked.length && { previews: linked }),
-      ...(campaign && { campaign }), ...(detail?.block && { block: detail.block }),
-    };
-  }));
+  const items = await Promise.all(blocked.slice(0, shown).map(({ board, task }) =>
+    blockedTask(board, task, owner.get(board.slug), read, previews)));
   const unread = boards.filter(({ unavailable }) => unavailable).map(({ name }) => name);
   return {
     items, more: Math.max(0, blocked.length - shown),

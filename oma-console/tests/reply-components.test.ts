@@ -9,8 +9,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReplyBlocksProvider } from "../components/reply-blocks";
 import { ReplyView } from "../components/reply-view";
 import {
-  campaignWeek, comingUp, mayMiss, needsYou, periodRange, waitingForOk, wentOut, youtubeId, type ReplyData, type ReplyPublication,
+  campaignWeek, comingUp, mayMiss, needsYou, periodRange, reviewKind, waitingForOk, wentOut, youtubeId, type ReplyData, type ReplyPublication,
 } from "../lib/reply-blocks";
+import type { CampaignPublication } from "../lib/server/agent-publications";
 import { replyLibrary } from "../lib/reply-library";
 import { splitReply } from "../lib/reply-program";
 import { chatInstructions, replyExamples } from "../lib/server/chat-instructions";
@@ -85,8 +86,8 @@ const data: ReplyData = {
     item({ id: "j", status: "published", at: at(9, 11), campaignId: "presentation-pulse", campaignName: "Presentation Pulse" }),
   ],
   tasks: [
-    { board: "campaign-buying-intent", id: "t1", title: "Which subreddits may we post in?", campaignId: "buying-intent", campaignName: "Buying-Intent Listening" },
-    { board: "growth", id: "t2", title: "Connect Search Console", campaignId: null, campaignName: "Growth" },
+    { board: "campaign-buying-intent", id: "t1", title: "Which subreddits may we post in?", campaignId: "buying-intent", campaignName: "Buying-Intent Listening", blocked: true },
+    { board: "growth", id: "t2", title: "Connect Search Console", campaignId: null, campaignName: "Growth", blocked: false },
   ],
   unreadCampaigns: ["authority"],
   incomplete: false,
@@ -206,4 +207,20 @@ test("Every part of the library parses, and draws without a picture from the mod
     source: 'root = Card([v])\nv = Video("javascript:alert(1)", "Bad link")', streaming: false,
   }));
   assert.doesNotMatch(unsafe, /href="javascript/);
+});
+
+test("A draft that waits for the person gets Approvals' card in the chat, and the rows open it", () => {
+  const draft = (fields: Record<string, unknown>) => ({ status: "pending_approval", ...fields }) as unknown as CampaignPublication;
+  assert.equal(reviewKind(draft({})), "approve");
+  assert.equal(reviewKind(draft({ needsPassword: { message: "x" } })), "blocker", "held on them for a password");
+  assert.equal(reviewKind(draft({ status: "failed", deliveryIssue: { error: "Token expired" } })), "blocker");
+  assert.equal(reviewKind(draft({ status: "published" })), "look");
+  assert.equal(reviewKind(draft({ status: "approved" })), "look");
+
+  const source = "root = Card([w, n])\nw = Waiting()\nn = NeedsYou()";
+  const read = async () => ({ ok: true as const, data });
+  const inChat = renderToStaticMarkup(createElement(ReplyBlocksProvider, {
+    read, version: 1, readPublication: async () => ({ ok: false as const, message: "x" }), readTask: async () => ({ ok: false as const, message: "x" }),
+  }, createElement(ReplyView, { source, streaming: false })));
+  assert.match(inChat, /aria-label="Waiting for your OK" aria-busy="true"/, "the rows wait for the workspace's read");
 });

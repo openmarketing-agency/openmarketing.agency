@@ -290,6 +290,32 @@
   white-space: nowrap;
 }
 :is(.rb-oma, .rb-post) .rb-row-go:hover { color: var(--ds-link); }
+/* A row whose card opens under it: a pill button with a chevron that turns while it is open. */
+:is(.rb-oma, .rb-post) button.rb-row-go { border: 0; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.rb-row-go svg[data-open] { transform: rotate(180deg); }
+.rb-row-go:focus-visible { outline: 3px solid var(--ds-link); outline-offset: 2px; }
+
+/* Approvals' own card, open in the chat under its row: a white slab inset in a well, at the reply's width. */
+.rb-oma > ul > li.rb-open { display: block; min-height: 0; padding: 4px 0 10px; border-top: 0; }
+.rb-review.ap-d { gap: 14px; padding: 16px; border-radius: 18px; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.08), 0 12px 26px -20px rgba(10, 37, 48, 0.5); }
+.rb-review .nprev, .rb-review .native-preview { max-width: 100%; }
+.rb-post[data-review] { padding: 6px; background: transparent; box-shadow: none; }
+
+/* What the person just did in a card: one green line. */
+.rb-done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #e0f7e9 0%, #c6eed6 100%);
+  color: #13603a;
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+.rb-done svg { flex: none; }
 .rb-oma .rb-more { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px; color: var(--ds-link); font-size: 13.5px; font-weight: 800; text-decoration: none; }
 .rb-oma .rb-more:hover { text-decoration: underline; }
 

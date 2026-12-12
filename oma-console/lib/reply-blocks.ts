@@ -4,6 +4,9 @@
  * person's own: the chat filters in the browser, where "yesterday" means their yesterday.
  */
 
+import { heldOnReviewer, toApprove } from "@/app/(console)/(workspace)/approvals/queue";
+import type { CampaignPublication } from "@/lib/server/agent-publications";
+
 export type ReplyCampaign = { id: string; name: string; state: "setting-up" | "ready" | "running" | "stopping" };
 
 export type ReplyPublication = {
@@ -17,7 +20,11 @@ export type ReplyPublication = {
 };
 
 /** A task an agent stopped on that waits for the person: a question, a review, or a step only they can take. */
-export type ReplyTask = { board: string; id: string; title: string; campaignId: string | null; campaignName: string };
+export type ReplyTask = {
+  board: string; id: string; title: string; campaignId: string | null; campaignName: string;
+  /** Stopped on a question or a step: the person answers it in its card. Other tasks wait for a look on Tasks. */
+  blocked: boolean;
+};
 
 export type ReplyData = {
   campaigns: ReplyCampaign[];
@@ -115,4 +122,12 @@ export function youtubeId(link: string | null | undefined) {
 /** YouTube's own still for a video, from its ID: the only picture a reply loads from outside the Console. */
 export function youtubeStill(id: string) {
   return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+}
+
+/**
+ * Which Approvals card a publication gets in the chat: "approve" for a draft that waits for the person's OK, "blocker"
+ * for one held on them for something else, as Approvals sorts them, and "look" for the rest, which only shows itself.
+ */
+export function reviewKind(item: CampaignPublication) {
+  return heldOnReviewer(item) ? "blocker" : toApprove(item) ? "approve" : "look";
 }

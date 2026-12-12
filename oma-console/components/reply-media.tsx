@@ -9,13 +9,16 @@
 
 import { Check, Copy, ExternalLink, FileText, Play } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useState, type ReactNode } from "react";
 
-import { useReplyBlocks, type PublicationResult } from "@/components/reply-blocks";
+import { useReplyData, type PublicationResult } from "@/components/reply-blocks";
 import { NativePreview } from "@/components/native-preview";
 import { imageFile, videoFile } from "@/lib/asset-library";
 import { approvalPath } from "@/lib/console-links";
-import { youtubeId, youtubeStill } from "@/lib/reply-blocks";
+import { reviewKind, youtubeId, youtubeStill } from "@/lib/reply-blocks";
+
+/** Approvals' card for a publication that waits for the person, loaded when one shows. */
+const PublicationReview = lazy(() => import("./reply-review").then((parts) => ({ default: parts.PublicationReview })));
 
 const safeLink = (value?: string) => {
   const url = URL.parse(value ?? "");
@@ -87,24 +90,41 @@ const statusLabels: Record<string, { text: string; tone: string }> = {
   published: { text: "Live", tone: "good" }, failed: { text: "Didn’t go out", tone: "bad" },
 };
 
-/** One publication, drawn the way it looks where it goes out, as Approvals draws it, with its status and next step. */
+/**
+ * One publication, drawn the way it looks where it goes out, with its status and next step. One that waits for the
+ * person gets Approvals' card instead, with Approve or what unblocks it; after they act, it reads the item again.
+ */
 export function PublicationBlock({ campaign, id }: { campaign: string; id: string }) {
-  const readPublication = useReplyBlocks()?.readPublication;
+  const blocks = useReplyData();
+  const readPublication = blocks?.readPublication;
   const [result, setResult] = useState<PublicationResult>();
+  const [done, setDone] = useState({ message: "", count: 0 });
   useEffect(() => {
     let current = true;
     readPublication?.(campaign, id)
       .then((answer) => { if (current) setResult(answer); })
       .catch(() => { if (current) setResult({ ok: false, message: "Couldn’t read this item. Try again." }); });
     return () => { current = false; };
-  }, [readPublication, campaign, id]);
+  }, [readPublication, campaign, id, done.count]);
   if (!readPublication) return null;
   if (!result) return <div className="rb-post" aria-busy="true"><p className="rb-note">Loading…</p></div>;
   if (!result.ok) return <p className="rb-note" role="alert">{result.message}</p>;
   const item = result.data;
+  const flash = done.message && <p className="rb-done" role="status"><Check size={15} strokeWidth={2.8} aria-hidden="true" />{done.message}</p>;
+  if (reviewKind(item) !== "look") {
+    const name = blocks?.data?.campaigns.find((known) => known.id === campaign)?.name ?? "";
+    return <div className="rb-post" data-review="">
+      {flash}
+      <Suspense fallback={<p className="rb-note">Loading…</p>}>
+        <PublicationReview campaign={campaign} campaignName={name} item={item}
+          onDone={(message) => { setDone((last) => ({ message, count: last.count + 1 })); blocks?.refresh(); }} />
+      </Suspense>
+    </div>;
+  }
   const status = statusLabels[item.status] ?? { text: item.status, tone: "plain" };
   const live = item.status === "published" ? safeLink(item.result?.url || undefined) : null;
   return <div className="rb-post">
+    {flash}
     <div className="rb-post-bar">
       <span className="ds-status" data-tone={status.tone}><i aria-hidden="true" />{status.text}</span>
       {live

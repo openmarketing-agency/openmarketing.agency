@@ -32,7 +32,10 @@ export async function readReplyData(now = Date.now()): Promise<ReplyData> {
     .filter((task) => taskGroup(task.status) === "attention")
     .map((task) => {
       const owner = owners.get(board.slug);
-      return { board: board.slug, id: task.id, title: task.title, campaignId: owner?.id ?? null, campaignName: owner?.name ?? board.name };
+      return {
+        board: board.slug, id: task.id, title: task.title, campaignId: owner?.id ?? null, campaignName: owner?.name ?? board.name,
+        blocked: task.status === "blocked",
+      };
     }));
   return {
     campaigns: campaigns.map((campaign) => ({ id: campaign.id, name: campaign.name, state: campaignState(campaign, false) })),

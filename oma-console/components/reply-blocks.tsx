@@ -4,8 +4,9 @@
  * The components a team-lead reply in the Console can carry, drawn as on the OpenUI × Harbor board: a card with its
  * sources, headings, text, callouts, lists, sections, steps, tags and follow-up chips. The OMA blocks (what went out,
  * what goes out next, what waits for the person, the campaigns) take IDs and periods only and read the workspace
- * themselves, so their names, times and links are the workspace's own, never the model's. Media and quotes are in
- * `reply-media.tsx`. Their styles are in `reply-blocks.css`, which the chat loads.
+ * themselves, so their names, times and links are the workspace's own, never the model's. A draft that waits for the
+ * person, and a task stopped on a question, open their Approvals card under their row, so they can act in the chat.
+ * Media and quotes are in `reply-media.tsx`. Their styles are in `reply-blocks.css`, which the chat loads.
  */
 
 import {
@@ -14,7 +15,9 @@ import {
   TrendingUp, TriangleAlert, User, Users, Video, X, type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
+} from "react";
 
 import { objects } from "@/components/design-system";
 import { PlatformMark } from "@/components/native-preview";
@@ -26,18 +29,28 @@ import {
   campaignWeek, comingUp, mayMiss, needsYou, waitingForOk, wentOut, youtubeId, youtubeStill,
   type NextPeriod, type PastPeriod, type ReplyCampaign, type ReplyData, type ReplyPublication,
 } from "@/lib/reply-blocks";
+import type { BlockedTask } from "@/lib/server/blocked-tasks";
 import { taskHref } from "@/lib/tasks";
 
 type ReadResult = { ok: true; data: ReplyData } | { ok: false; message: string };
 export type PublicationResult = { ok: true; data: Item } | { ok: false; message: string };
+export type TaskResult = { ok: true; data: BlockedTask } | { ok: false; message: string };
+
+/** Approvals' cards, loaded when one opens. */
+const PublicationReviewSlot = lazy(() => import("./reply-review").then((parts) => ({ default: parts.PublicationReviewSlot })));
+const TaskReviewSlot = lazy(() => import("./reply-review").then((parts) => ({ default: parts.TaskReviewSlot })));
 
 type ReplyBlocksValue = {
   /** Sends a follow-up as the person's next message. Absent while the chat can't send. */
   ask?: (text: string) => void;
   /** Reads one publication, with what Approvals shows of it. */
   readPublication?: (campaign: string, id: string) => Promise<PublicationResult>;
+  /** Reads one blocked task, with what Approvals shows of it. */
+  readTask?: (board: string, id: string) => Promise<TaskResult>;
   /** Asks for the workspace's data once for every block on screen; again after `version` changes. */
   request: () => void;
+  /** Reads the workspace again, after the person approved or answered something here. */
+  refresh: () => void;
   data?: ReplyData;
   error?: string;
 };
@@ -48,26 +61,32 @@ const ReplyBlocksContext = createContext<ReplyBlocksValue | null>(null);
  * Gives the chat's replies their follow-up action and one shared read of the workspace. The read happens only when a
  * block asks for it, and again once `version` changes (a new reply came in); the last read stays on screen meanwhile.
  */
-export function ReplyBlocksProvider({ ask, read, readPublication, version, children }: {
+export function ReplyBlocksProvider({ ask, read, readPublication, readTask, version, children }: {
   ask?: (text: string) => void;
   read: () => Promise<ReadResult>;
   readPublication?: (campaign: string, id: string) => Promise<PublicationResult>;
+  readTask?: (board: string, id: string) => Promise<TaskResult>;
   version: number;
   children?: ReactNode;
 }) {
-  const [result, setResult] = useState<{ version: number; data?: ReplyData; error?: string }>();
-  const reading = useRef<number | null>(null);
+  // A new reply, or an action taken here, asks for a fresh read.
+  const [actions, setActions] = useState(0);
+  const stamp = `${version}:${actions}`;
+  const [result, setResult] = useState<{ stamp: string; data?: ReplyData; error?: string }>();
+  const reading = useRef<string | null>(null);
   const request = useCallback(() => {
-    if (reading.current === version || result?.version === version) return;
-    reading.current = version;
+    if (reading.current === stamp || result?.stamp === stamp) return;
+    reading.current = stamp;
     read()
       .then((answer) => setResult((last) => answer.ok
-        ? { version, data: answer.data }
-        : { version, data: last?.data, error: answer.message }))
-      .catch(() => setResult((last) => ({ version, data: last?.data, error: "Couldn’t read your campaigns. Try again." })))
-      .finally(() => { if (reading.current === version) reading.current = null; });
-  }, [read, version, result?.version]);
-  const value = useMemo(() => ({ ask, readPublication, request, data: result?.data, error: result?.error }), [ask, readPublication, request, result]);
+        ? { stamp, data: answer.data }
+        : { stamp, data: last?.data, error: answer.message }))
+      .catch(() => setResult((last) => ({ stamp, data: last?.data, error: "Couldn’t read your campaigns. Try again." })))
+      .finally(() => { if (reading.current === stamp) reading.current = null; });
+  }, [read, stamp, result?.stamp]);
+  const refresh = useCallback(() => setActions((count) => count + 1), []);
+  const value = useMemo(() => ({ ask, readPublication, readTask, request, refresh, data: result?.data, error: result?.error }),
+    [ask, readPublication, readTask, request, refresh, result]);
   return <ReplyBlocksContext.Provider value={value}>{children}</ReplyBlocksContext.Provider>;
 }
 
@@ -75,7 +94,8 @@ export function useReplyBlocks() {
   return useContext(ReplyBlocksContext);
 }
 
-function useReplyData() {
+/** The chat's blocks, and the one read of the workspace they share, asked for now. */
+export function useReplyData() {
   const blocks = useContext(ReplyBlocksContext);
   const request = blocks?.request;
   useEffect(() => { request?.(); }, [request]);
@@ -207,8 +227,10 @@ function campaignName(data: ReplyData, campaign?: string) {
 }
 
 /** The frame of an OMA block: its rows, its empty line, and a link to the page with the rest. */
-function OmaBlock({ label, blocks, rows, empty, more, ready = true, mayMiss }: {
+function OmaBlock({ label, blocks, rows, empty, more, ready = true, mayMiss, done }: {
   label: string;
+  /** What the person just did here, such as "Approved. It goes out at 09:00." */
+  done?: string;
   /** False until the browser's clock is known: a period needs it. */
   ready?: boolean;
   /** For rows from the publication calendar: whether a campaign it couldn't read may be missing. */
@@ -229,13 +251,16 @@ function OmaBlock({ label, blocks, rows, empty, more, ready = true, mayMiss }: {
   const shown = rows(data);
   return <div className="rb-oma" role="group" aria-label={label}>
     <h4 className="rb-eyebrow">{label}</h4>
+    {done && <p className="rb-done" role="status"><Check size={15} strokeWidth={2.8} aria-hidden="true" />{done}</p>}
     {shown.length ? <ul>{shown}</ul> : <p className="rb-note">{empty(data)}</p>}
     {mayMiss?.(data) && <p className="rb-note">Couldn’t read the publications of every campaign, so this may miss a few.</p>}
     {more && <Link className="rb-more" href={more.href}>{more.label}<ArrowRight size={14} strokeWidth={2.6} aria-hidden="true" /></Link>}
   </div>;
 }
 
-function PublicationRow({ item, line, action }: { item: ReplyPublication; line: string; action: { href: string; label: string; external?: boolean } }) {
+type RowAction = { href: string; label: string; external?: boolean } | { label: string; open: boolean; toggle: () => void };
+
+function PublicationRow({ item, line, action }: { item: ReplyPublication; line: string; action: RowAction }) {
   const video = youtubeId(item.url);
   return <li>
     {video
@@ -243,10 +268,32 @@ function PublicationRow({ item, line, action }: { item: ReplyPublication; line: 
       ? <span className="rb-mark" data-still=""><img src={youtubeStill(video)} alt="" loading="lazy" referrerPolicy="no-referrer" /></span>
       : <span className="rb-mark">{item.platform ? <PlatformMark platform={item.platform} size={18} /> : <i aria-hidden="true" />}</span>}
     <span className="rb-row-text"><strong>{item.title || "Untitled"}</strong><small>{line}</small></span>
-    {action.external
-      ? <a className="rb-row-go" href={action.href} target="_blank" rel="noopener noreferrer">{action.label}</a>
-      : <Link className="rb-row-go" href={action.href}>{action.label}</Link>}
+    <RowGo action={action} />
   </li>;
+}
+
+function RowGo({ action }: { action: RowAction }) {
+  if ("toggle" in action) {
+    return <button type="button" className="rb-row-go" aria-expanded={action.open} onClick={action.toggle}>
+      {action.open ? "Close" : action.label}<ChevronDown size={14} strokeWidth={2.6} aria-hidden="true" data-open={action.open || undefined} /></button>;
+  }
+  return action.external
+    ? <a className="rb-row-go" href={action.href} target="_blank" rel="noopener noreferrer">{action.label}</a>
+    : <Link className="rb-row-go" href={action.href}>{action.label}</Link>;
+}
+
+/** The row's card, under it: one open at a time in a block. */
+function OpenCard({ children }: { children: ReactNode }) {
+  return <li className="rb-open"><Suspense fallback={<p className="rb-note">Loading…</p>}>{children}</Suspense></li>;
+}
+
+/** Which row of a block has its card open, and what the person last did there. */
+function useOpenRow(blocks: ReplyBlocksValue | null) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [done, setDone] = useState("");
+  const toggle = (key: string) => { setOpen((current) => current === key ? null : key); setDone(""); };
+  const finish = (message: string) => { setOpen(null); setDone(message); blocks?.refresh(); };
+  return { open, done, toggle, finish };
 }
 
 const pastWords: Record<PastPeriod, string> = { today: "today", yesterday: "yesterday", "last-7-days": "in the last 7 days" };
@@ -277,10 +324,20 @@ export function ComingUpBlock({ period, campaign }: { period: NextPeriod; campai
 export function WaitingBlock({ campaign }: { campaign?: string }) {
   const blocks = useReplyData();
   const now = useNow();
-  return <OmaBlock label="Waiting for your OK" blocks={blocks} mayMiss={(data) => mayMiss(data, campaign)}
-    rows={(data) => waitingForOk(data, campaign).slice(0, 6).map((item) =>
-      <PublicationRow key={item.id} item={item} line={`${item.campaignName} · ${item.at ? "goes out " + when(item.at, now) : "no time yet"}`}
-        action={{ href: approvalPath(item.campaignId, item.id), label: "Review" }} />)}
+  const row = useOpenRow(blocks);
+  const read = blocks?.readPublication;
+  return <OmaBlock label="Waiting for your OK" blocks={blocks} mayMiss={(data) => mayMiss(data, campaign)} done={row.done}
+    rows={(data) => waitingForOk(data, campaign).slice(0, 6).flatMap((item) => {
+      const key = item.campaignId + "/" + item.id;
+      const line = `${item.campaignName} · ${item.at ? "goes out " + when(item.at, now) : "no time yet"}`;
+      // Without a reader, as outside the chat, Review opens the draft in Approvals.
+      const action: RowAction = read ? { label: "Review", open: row.open === key, toggle: () => row.toggle(key) }
+        : { href: approvalPath(item.campaignId, item.id), label: "Review" };
+      return [<PublicationRow key={key} item={item} line={line} action={action} />,
+        ...(read && row.open === key ? [<OpenCard key={key + ":card"}>
+          <PublicationReviewSlot campaign={item.campaignId} campaignName={item.campaignName} id={item.id} read={read} onDone={row.finish} />
+        </OpenCard>] : [])];
+    })}
     empty={() => "Nothing is waiting for your OK."}
     more={{ href: approvalsPath(campaign), label: "Review all in Approvals" }} />;
 }
@@ -307,12 +364,22 @@ export function CampaignsBlock() {
 
 export function NeedsYouBlock({ campaign }: { campaign?: string }) {
   const blocks = useReplyData();
-  return <OmaBlock label="Tasks that need you" blocks={blocks}
-    rows={(data) => needsYou(data, campaign).slice(0, 6).map((task) => <li key={task.board + "/" + task.id}>
-      <span className="rb-mark" data-tone="warning"><Hand size={17} strokeWidth={2.4} aria-hidden="true" /></span>
-      <span className="rb-row-text"><strong>{task.title}</strong><small>{task.campaignName}</small></span>
-      <Link className="rb-row-go" href={taskHref(undefined, { board: task.board, id: task.id })}>Open</Link>
-    </li>)}
+  const row = useOpenRow(blocks);
+  const read = blocks?.readTask;
+  return <OmaBlock label="Tasks that need you" blocks={blocks} done={row.done}
+    rows={(data) => needsYou(data, campaign).slice(0, 6).flatMap((task) => {
+      const key = task.board + "/" + task.id;
+      // A blocked task is answered in its card; one in review or failed opens on Tasks.
+      const action: RowAction = read && task.blocked ? { label: "Answer", open: row.open === key, toggle: () => row.toggle(key) }
+        : { href: taskHref(undefined, { board: task.board, id: task.id }), label: "Open" };
+      return [<li key={key}>
+        <span className="rb-mark" data-tone="warning"><Hand size={17} strokeWidth={2.4} aria-hidden="true" /></span>
+        <span className="rb-row-text"><strong>{task.title}</strong><small>{task.campaignName}</small></span>
+        <RowGo action={action} />
+      </li>, ...(read && row.open === key ? [<OpenCard key={key + ":card"}>
+        <TaskReviewSlot board={task.board} id={task.id} read={read} onDone={row.finish} />
+      </OpenCard>] : [])];
+    })}
     empty={(data) => data.tasks === null ? "Couldn’t read your tasks. Try again in a moment." : "No task needs you right now."}
     more={{ href: "/tasks", label: "See all tasks" }} />;
 }
