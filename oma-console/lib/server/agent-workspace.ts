@@ -318,18 +318,29 @@ export async function workspaceStream(path: string, body: object, onEvent: (even
 export async function workspaceRequest(
   path: string, body?: object, method = body ? "PUT" : "GET", headers?: Record<string, string>,
 ): Promise<unknown> {
-  const { send, address, authorization } = workspaceTransport();
-  const payload = body ? JSON.stringify(body) : undefined;
   // Applying a brand rebuilds the WordPress theme and imports its logo through the host app manager.
   const timeout = path === "/workspace/apps/wordpress/brand" && method === "POST" ? 320_000
     : path.endsWith("/deploy") ? 130_000 : method === "POST" || path.endsWith("/lifecycle") ? 70_000
     : path === "/workspace/agents/model-catalog?refresh=1" ? 60_000
     : path.endsWith("/tool-connections") || path === "/workspace/agents/model-catalog" ? 25_000 : 6_000;
+  return exchange(path, method, timeout, body && { type: "application/json", content: JSON.stringify(body) }, headers);
+}
+
+/** PUT raw bytes, such as one part of a big chat file, with the time a POST gets; the reply reads as `workspaceRequest`'s. */
+export async function workspaceUpload(path: string, content: Uint8Array): Promise<unknown> {
+  return exchange(path, "PUT", 70_000, { type: "application/octet-stream", content });
+}
+
+/** Send one request and parse its JSON reply; any status but 200 or 202 rejects with the reply's message. */
+function exchange(
+  path: string, method: string, timeout: number, body?: { type: string; content: string | Uint8Array }, headers?: Record<string, string>,
+): Promise<unknown> {
+  const { send, address, authorization } = workspaceTransport();
   return new Promise((resolve, reject) => {
     const req = send({
       ...address, path, method,
       signal: AbortSignal.timeout(timeout),
-      headers: { ...headers, ...authorization, ...(payload && { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }) },
+      headers: { ...headers, ...authorization, ...(body && { "Content-Type": body.type, "Content-Length": Buffer.byteLength(body.content) }) },
     }, (response) => {
       const chunks: Buffer[] = [];
       let size = 0;
@@ -358,7 +369,7 @@ export async function workspaceRequest(
       });
     });
     req.on("error", () => reject(unavailable()));
-    req.end(payload);
+    req.end(body?.content);
   });
 }
 

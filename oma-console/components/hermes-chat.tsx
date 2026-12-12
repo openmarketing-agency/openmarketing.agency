@@ -9,7 +9,7 @@ import { FileText, Maximize2, Minimize2, Paperclip, Pencil, Plus, RefreshCw, Sen
 import { answerChatPrompt, readChatTurn, readOlderChatMessages, sendChatMessage, steerChatMessage, syncCompletedCampaignChat } from "@/app/actions/chat";
 import { maxChatMessageLength, type ActiveAgentRun, type AgentStatus, type ChatHistory, type ChatMessage } from "@/lib/agent-chat";
 import {
-  fileSize, maxAttachmentBytes, maxAttachments, splitAttachments, uploadAttachment, withAttachments, type ChatAttachment,
+  chatFileRefusal, fileSize, maxAttachments, splitAttachments, uploadChatFile, withAttachments, type ChatAttachment,
 } from "@/lib/chat-attachments";
 import { liveChatTimeline } from "@/lib/chat-live-timeline";
 import type { CampaignChanges } from "@/lib/server/agent-workspace";
@@ -72,12 +72,10 @@ function handOffDraft(key: string, draft: string) {
   }
 }
 
-/** A file in the composer: uploading to the agent workspace, saved there, or refused. */
-type Upload = { id: string; name: string; size: number; status: "uploading" | "ready" | "failed"; error?: string; saved?: ChatAttachment };
-
-async function uploadFile(file: File): Promise<ChatAttachment> {
-  return uploadAttachment(file, "/api/chat/files");
-}
+/** A file in the composer: uploading to the agent workspace, saved there, or refused. A big file counts its percent sent. */
+type Upload = {
+  id: string; name: string; size: number; status: "uploading" | "ready" | "failed"; error?: string; saved?: ChatAttachment; percent?: number;
+};
 
 /** A sent message: the person's words, and a chip for each file it carried. */
 function MessageBody({ text, user }: { text: string; user: boolean }) {
@@ -134,6 +132,8 @@ export function HermesChat({
   const [run, setRun] = useState<ActiveAgentRun>();
   const [error, setError] = useState("");
   const [files, setFiles] = useState<Upload[]>([]);
+  // Each running upload, so that removing its chip or leaving the page stops it.
+  const uploads = useRef(new Map<string, AbortController>());
   const fileInput = useRef<HTMLInputElement>(null);
   const attached = files.flatMap(({ status, saved }) => status === "ready" && saved ? [saved] : []);
   const uploading = files.some(({ status }) => status === "uploading");
@@ -198,6 +198,11 @@ export function HermesChat({
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     transcript.current?.lastElementChild?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
   }, [panel?.page, shown]);
+
+  useEffect(() => {
+    const running = uploads.current;
+    return () => { for (const upload of running.values()) upload.abort(); };
+  }, []);
 
   useEffect(() => {
     if (!handle || !status.ready) return;
@@ -370,16 +375,27 @@ export function HermesChat({
     if (chosen.length > room) setError(`Attach up to ${maxAttachments} files to one message.`);
     for (const file of chosen.slice(0, Math.max(0, room))) {
       const id = crypto.randomUUID();
-      const tooBig = file.size > maxAttachmentBytes;
-      setFiles((current) => [...current, { id, name: file.name, size: file.size, status: tooBig ? "failed" : "uploading",
-        error: tooBig ? `Larger than ${fileSize(maxAttachmentBytes)}` : undefined }]);
-      if (tooBig) continue;
-      uploadFile(file).then(
-        (saved) => setFiles((current) => current.map((item) => item.id === id ? { ...item, status: "ready", saved } : item)),
-        (failure: unknown) => setFiles((current) => current.map((item) => item.id === id
-          ? { ...item, status: "failed", error: failure instanceof Error ? failure.message : "Couldn’t attach this file." } : item)),
-      );
+      const refusal = chatFileRefusal(file);
+      setFiles((current) => [...current, { id, name: file.name, size: file.size, status: refusal ? "failed" : "uploading", error: refusal }]);
+      if (refusal) continue;
+      const upload = new AbortController();
+      uploads.current.set(id, upload);
+      const update = (change: Partial<Upload>) => setFiles((current) => current.map((item) => item.id === id ? { ...item, ...change } : item));
+      void uploadChatFile(file, {
+        signal: upload.signal, onProgress: (received) => update({ percent: Math.floor(received * 100 / file.size) }),
+      }).then(
+        (saved) => update({ status: "ready", saved }),
+        (failure: unknown) => {
+          if (!upload.signal.aborted) update({ status: "failed", error: failure instanceof Error ? failure.message : "Couldn’t attach this file." });
+        },
+      ).finally(() => uploads.current.delete(id));
     }
+  }
+
+  /** Takes a file off the message, and stops its upload if it is still running. */
+  function removeFile(id: string) {
+    uploads.current.get(id)?.abort();
+    setFiles((current) => current.filter((item) => item.id !== id));
   }
 
   async function loadOlder() {
@@ -533,13 +549,19 @@ export function HermesChat({
                 <form className="runtime-form runtime-composer" onSubmit={(event) => { event.preventDefault(); submit(); }}>
           <label className="sr-only" htmlFor={headingId + "-message"}>Message oma-agent</label>
           {files.length > 0 && <ul className="chat-attachments" aria-label="Attached files">
-            {files.map(({ id, name, size, status, error: problem }) => <li key={id} data-status={status}>
-              <FileText size={14} aria-hidden="true" />
-              <span className="chat-attachment-name">{name}</span>
-              <em role={status === "failed" ? "alert" : undefined}>{status === "uploading" ? "Attaching…" : status === "failed" ? problem : fileSize(size)}</em>
-              <button type="button" aria-label={`Remove ${name}`} disabled={sending}
-                onClick={() => setFiles((current) => current.filter((item) => item.id !== id))}><X size={13} aria-hidden="true" /></button>
-            </li>)}
+            {files.map(({ id, name, size, status, error: problem, percent }) => {
+              // A big file goes in parts, so its chip can say how far it has got.
+              const counting = status === "uploading" && percent !== undefined;
+              return <li key={id} data-status={status} style={counting ? { "--percent": `${percent}%` } as CSSProperties : undefined}>
+                <FileText size={14} aria-hidden="true" />
+                <span className="chat-attachment-name">{name}</span>
+                {counting ? <em role="progressbar" aria-label={`Attaching ${name}`} aria-valuemin={0} aria-valuemax={100}
+                  aria-valuenow={percent}>{percent}%</em>
+                  : <em role={status === "failed" ? "alert" : undefined}>{status === "uploading" ? "Attaching…" : status === "failed" ? problem : fileSize(size)}</em>}
+                <button type="button" aria-label={`Remove ${name}`} disabled={sending}
+                  onClick={() => removeFile(id)}><X size={13} aria-hidden="true" /></button>
+              </li>;
+            })}
           </ul>}
           <div className="chat-compose-box" onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
             onDrop={(event) => {
