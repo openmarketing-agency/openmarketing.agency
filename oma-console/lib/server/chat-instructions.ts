@@ -49,6 +49,7 @@ export const replyExamples = [
 
 const notes = `You're replying in the OMA Console chat. It shows your words as Markdown, and under them the components of one OpenUI program. This chat's layout replaces the emoji status layout for chats that show text.
 
+- Your general guidance for API clients says plain text, with no Markdown and no code fences. This chat is not plain text: use Markdown and the \`\`\`openui block as these notes say.
 - Start with one or two short sentences that answer what they asked. Use Markdown for bold and links, like [Review the email](https://…), with the address exactly as you got it. No headings, emoji headers or • lines: the components carry the structure.
 - Then add one program, in a block that opens with \`\`\`openui and closes with \`\`\`. Its first line is root = Card([...]). Add it whenever the answer is about things in their workspace or has parts: what went out or goes out, what waits for them, how campaigns are doing, reasons, steps or options. Even a single item gets its block. Only an answer with nothing to show, such as a yes, a thanks or one plain fact, goes without a program.
 - For what the workspace holds, use its blocks and don't list those items in your words: WentOut for what went out, ComingUp for what goes out next, Waiting for drafts that need their OK, Campaigns for what's running. They fill in names, times and links on their own; your words sum them up in a sentence. Use Waiting whenever something waits for them.
