@@ -228,6 +228,7 @@
 .rb-oma > ul > li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 2px; }
 .rb-oma > ul > li + li { border-top: 1px solid var(--ds-rule); }
 .rb-oma > .rb-note { padding: 6px 2px; }
+.rb-oma > .rb-eyebrow { margin: 0; padding: 2px 2px 0; }
 .rb-mark {
   display: inline-flex;
   flex: none;

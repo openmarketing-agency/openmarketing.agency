@@ -189,12 +189,14 @@ function OmaBlock({ label, blocks, rows, empty, more, ready = true, mayMiss }: {
   if (!blocks) return null;
   const { data, error } = blocks;
   if (!data || !ready) {
-    return <div className="rb-oma" aria-label={label} aria-busy={!error}>
+    return <div className="rb-oma" role="group" aria-label={label} aria-busy={!error}>
+      <h4 className="rb-eyebrow">{label}</h4>
       {error && !data ? <p className="rb-note" role="alert">{error}</p> : <p className="rb-note">Loading…</p>}
     </div>;
   }
   const shown = rows(data);
-  return <div className="rb-oma" aria-label={label}>
+  return <div className="rb-oma" role="group" aria-label={label}>
+    <h4 className="rb-eyebrow">{label}</h4>
     {shown.length ? <ul>{shown}</ul> : <p className="rb-note">{empty(data)}</p>}
     {mayMiss?.(data) && <p className="rb-note">Couldn’t read the publications of every campaign, so this may miss a few.</p>}
     {more && <Link className="rb-more" href={more.href}>{more.label}<ArrowRight size={14} strokeWidth={2.6} aria-hidden="true" /></Link>}

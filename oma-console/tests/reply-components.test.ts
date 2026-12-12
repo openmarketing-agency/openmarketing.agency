@@ -119,5 +119,6 @@ test("A reply's program draws as Harbor components, and the OMA blocks wait for 
     createElement(ReplyView, { source: splitReply(replyExamples[0].reply).program!, streaming: false })));
   assert.match(facts, /aria-label="What went out yesterday" aria-busy="true"/);
   assert.match(facts, /Loading…/);
+  assert.match(facts, /<h4 class="rb-eyebrow">What went out yesterday<\/h4>/, "the block says what it lists");
   assert.match(facts, /<button type="button" disabled="">Why did r\/selfhosted do best\?/, "no chips to click while the chat can't send");
 });
