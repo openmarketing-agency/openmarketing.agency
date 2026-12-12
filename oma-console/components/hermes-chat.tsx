@@ -72,6 +72,14 @@ function handOffDraft(key: string, draft: string) {
   }
 }
 
+/** What scrolls the page around `element`: the nearest ancestor that scrolls, or else the document. */
+function scrollingAncestor(element: Element | null): Element | null {
+  for (let node = element?.parentElement; node; node = node.parentElement) {
+    if (/auto|scroll|overlay/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) return node;
+  }
+  return document.scrollingElement;
+}
+
 /** A file in the composer: uploading to the agent workspace, saved there, or refused. A big file counts its percent sent. */
 type Upload = {
   id: string; name: string; size: number; status: "uploading" | "ready" | "failed"; error?: string; saved?: ChatAttachment; percent?: number;
@@ -184,8 +192,8 @@ export function HermesChat({
     }
   }, [older, recent, pending, prompt, guidance, live]);
 
-  // A page that is the conversation scrolls itself, not the transcript: bring each new message into view, but leave
-  // the page where it opened, and where a refresh finds it.
+  // A page that is the conversation scrolls itself, not the transcript. It opens at the latest message, as a chat does,
+  // then brings each new message into view; a refresh leaves it where it is.
   const agentName = panel?.agentName ?? "oma-agent";
   const faceSize = panel?.page ? 40 : 28;
   const shown = messages.length + timeline.items.length + (pending ? 1 : 0);
@@ -194,7 +202,15 @@ export function HermesChat({
     if (!panel?.page) return;
     const before = shownBefore.current;
     shownBefore.current = shown;
-    if (before === null || shown <= before) return;
+    if (before === null) {
+      const page = scrollingAncestor(transcript.current);
+      const toEnd = () => { if (page) page.scrollTop = page.scrollHeight; };
+      toEnd();
+      // Once more after the browser lays out what is still settling, such as fonts and pictures.
+      const frame = requestAnimationFrame(toEnd);
+      return () => cancelAnimationFrame(frame);
+    }
+    if (shown <= before) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     transcript.current?.lastElementChild?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
   }, [panel?.page, shown]);
