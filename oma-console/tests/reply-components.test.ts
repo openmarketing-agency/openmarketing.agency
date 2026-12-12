@@ -121,4 +121,9 @@ test("A reply's program draws as Harbor components, and the OMA blocks wait for 
   assert.match(facts, /Loading…/);
   assert.match(facts, /<h4 class="rb-eyebrow">What went out yesterday<\/h4>/, "the block says what it lists");
   assert.match(facts, /<button type="button" disabled="">Why did r\/selfhosted do best\?/, "no chips to click while the chat can't send");
+
+  const groups = renderToStaticMarkup(createElement(ReplyView, { source: splitReply(replyExamples[2].reply).program!, streaming: false }));
+  assert.match(groups, /<section class="rb-section"><h4>What works<\/h4>/, "each group has its heading");
+  assert.match(groups, /<h4>What needs work<\/h4>/);
+  assert.doesNotMatch(groups, /data-numbered/, "points of equal weight get dots, not numbers");
 });

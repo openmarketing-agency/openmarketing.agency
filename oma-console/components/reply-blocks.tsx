@@ -115,7 +115,7 @@ export function ReplyCallout({ variant, title, description }: { variant: string;
 }
 
 export function ReplyList({ items, variant, size }: { items: { title: string; subtitle?: string }[]; variant?: string; size?: string }) {
-  const numbered = variant !== "image";
+  const numbered = variant === "number";
   return <ol className="rb-list" data-size={size ?? "default"} data-numbered={numbered || undefined}>
     {items.map((item, index) => <li key={index}>
       {numbered ? <b aria-hidden="true">{index + 1}</b> : <i aria-hidden="true" />}

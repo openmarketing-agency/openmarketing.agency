@@ -45,6 +45,29 @@ export const replyExamples = [
       "```",
     ].join("\n"),
   },
+  {
+    asked: "how is the Reddit campaign going?",
+    reply: [
+      "Replies get read, but few bring people to the site.",
+      "",
+      "```openui",
+      "root = Card([parts, next], [rd])",
+      "parts = SectionBlock([s1, s2], false)",
+      "s1 = SectionItem(\"works\", \"What works\", [good])",
+      "good = ListBlock([g1, g2])",
+      "g1 = ListItem(\"Answers to setup questions\", \"The best one got 41 upvotes\")",
+      "g2 = ListItem(\"Every reply went out on time\")",
+      "s2 = SectionItem(\"needs-work\", \"What needs work\", [weak])",
+      "weak = ListBlock([w1, w2])",
+      "w1 = ListItem(\"Few clicks\", \"3 of 14 replies this week brought a visit\")",
+      "w2 = ListItem(\"No reply links to the docs\")",
+      "next = FollowUpBlock([f1, f2])",
+      "f1 = FollowUpItem(\"Add a docs link to the next replies\")",
+      "f2 = FollowUpItem(\"Show me the best reply\")",
+      "rd = {title: \"Upvotes and replies\", sourceName: \"Reddit\"}",
+      "```",
+    ].join("\n"),
+  },
 ] as const;
 
 const notes = `You're replying in the OMA Console chat. It shows your words as Markdown, and under them the components of one OpenUI program. This chat's layout replaces the emoji status layout for chats that show text.
@@ -69,6 +92,7 @@ const components = generateSystemPrompt({
     additionalRules: [
       "Use only the components listed above. Workspace blocks take a period and a campaign ID only; never write their rows.",
       "Keep the program short: at most 8 children in the Card, and no more words in it than the answer needs.",
+      "Two or more groups of points, such as what works and what needs work, go in SectionBlock([...], false), one SectionItem per group, so each group has its heading. Never put two ListBlocks one after the other.",
       "Never repeat the reply's words inside the program.",
     ],
   },
