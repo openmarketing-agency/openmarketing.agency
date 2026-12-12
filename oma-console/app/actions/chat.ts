@@ -8,6 +8,7 @@ import { requireAgentSetup } from "@/lib/server/agent-setup";
 import { readCampaignChanges, syncCampaignChatChanges, WorkspaceRequestError, workspaceId } from "@/lib/server/agent-workspace";
 import { AgentChatError, answerAgentPrompt, getAgentRun, steerAgentRun } from "@/lib/server/agent-chat";
 import { loadOlderChatMessages, sendNativeChatTurn } from "@/lib/server/chat-history";
+import { readReplyData } from "@/lib/server/reply-data";
 
 async function withUser<T>(operation: (userId: string) => Promise<T>) {
   const user = await requireUser();
@@ -59,4 +60,9 @@ export async function syncCompletedCampaignChat(id: string, handle: string, prev
 
 export async function answerChatPrompt(handle: string, prompt: unknown) {
   return withUser((userId) => answerAgentPrompt(userId, handle, prompt, "default"));
+}
+
+/** What the team lead's OMA blocks show in this chat: the campaigns, and the publications a week either side. */
+export async function readReplyBlocks() {
+  return withUser(() => readReplyData());
 }

@@ -1,0 +1,266 @@
+"use client";
+
+/**
+ * The components a team-lead reply in the Console can carry, drawn as on the OpenUI × Harbor board: a card with its
+ * sources, headings, text, callouts, lists, sections, steps, tags and follow-up chips. The OMA blocks (what went out,
+ * what goes out next, what waits for the person, the campaigns) take IDs and periods only and read the workspace
+ * themselves, so their names, times and links are the workspace's own, never the model's.
+ * Their styles are in `reply-blocks.css`, which the chat loads.
+ */
+
+import { ArrowRight, ChevronDown } from "lucide-react";
+import Link from "next/link";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { objects } from "@/components/design-system";
+import { PlatformMark } from "@/components/native-preview";
+import { useNow } from "@/components/use-now";
+import { MarkdownContent } from "@/components/workspace-document";
+import { approvalPath, approvalsPath, campaignPath } from "@/lib/console-links";
+import {
+  comingUp, waitingForOk, wentOut, type NextPeriod, type PastPeriod, type ReplyCampaign, type ReplyData, type ReplyPublication,
+} from "@/lib/reply-blocks";
+
+type ReadResult = { ok: true; data: ReplyData } | { ok: false; message: string };
+
+type ReplyBlocksValue = {
+  /** Sends a follow-up as the person's next message. Absent while the chat can't send. */
+  ask?: (text: string) => void;
+  /** Asks for the workspace's data once for every block on screen; again after `version` changes. */
+  request: () => void;
+  data?: ReplyData;
+  error?: string;
+};
+
+const ReplyBlocksContext = createContext<ReplyBlocksValue | null>(null);
+
+/**
+ * Gives the chat's replies their follow-up action and one shared read of the workspace. The read happens only when a
+ * block asks for it, and again once `version` changes (a new reply came in); the last read stays on screen meanwhile.
+ */
+export function ReplyBlocksProvider({ ask, read, version, children }: {
+  ask?: (text: string) => void;
+  read: () => Promise<ReadResult>;
+  version: number;
+  children?: ReactNode;
+}) {
+  const [result, setResult] = useState<{ version: number; data?: ReplyData; error?: string }>();
+  const reading = useRef<number | null>(null);
+  const request = useCallback(() => {
+    if (reading.current === version || result?.version === version) return;
+    reading.current = version;
+    read()
+      .then((answer) => setResult((last) => answer.ok
+        ? { version, data: answer.data }
+        : { version, data: last?.data, error: answer.message }))
+      .catch(() => setResult((last) => ({ version, data: last?.data, error: "Couldn’t read your campaigns. Try again." })))
+      .finally(() => { if (reading.current === version) reading.current = null; });
+  }, [read, version, result?.version]);
+  const value = useMemo(() => ({ ask, request, data: result?.data, error: result?.error }), [ask, request, result]);
+  return <ReplyBlocksContext.Provider value={value}>{children}</ReplyBlocksContext.Provider>;
+}
+
+function useReplyData() {
+  const blocks = useContext(ReplyBlocksContext);
+  const request = blocks?.request;
+  useEffect(() => { request?.(); }, [request]);
+  return blocks;
+}
+
+/* Layout and words: OpenUI's own components, as the board draws them. */
+
+type Source = { url?: string; title: string; sourceName: string };
+
+const safeLink = (value?: string) => {
+  const url = URL.parse(value ?? "");
+  return url && (url.protocol === "https:" || url.protocol === "http:") ? url.href : null;
+};
+
+export function ReplyCard({ sources, children }: { sources?: Source[]; children: ReactNode }) {
+  return <div className="rb-card">
+    {children}
+    {sources && sources.length > 0 && <div className="rb-sources">
+      <span className="rb-eyebrow">Sources</span>
+      <ol>{sources.map((source, index) => {
+        const href = safeLink(source.url);
+        const label = <><b>{index + 1}</b><span>{source.title}{source.sourceName && <em> · {source.sourceName}</em>}</span></>;
+        return <li key={index}>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{label}</a> : <span>{label}</span>}</li>;
+      })}</ol>
+    </div>}
+  </div>;
+}
+
+export function ReplyHeader({ title, subtitle }: { title?: string; subtitle?: string }) {
+  if (!title && !subtitle) return null;
+  return <div className="rb-header">{title && <h3>{title}</h3>}{subtitle && <p>{subtitle}</p>}</div>;
+}
+
+export function ReplyText({ text, size }: { text: string; size?: string }) {
+  return <div className="rb-text" data-size={size ?? "default"}><MarkdownContent className="doc-chat" text={text} /></div>;
+}
+
+/** Each callout tone carries its own object, as on the board and in documents. */
+const calloutObjects = {
+  info: objects.lighthouse, success: objects.island, warning: objects.buoy, error: objects.lifebuoy, neutral: objects.bottle,
+} as const;
+
+export function ReplyCallout({ variant, title, description }: { variant: string; title: string; description: string }) {
+  const tone = variant in calloutObjects ? variant as keyof typeof calloutObjects : "info";
+  const art = calloutObjects[tone];
+  return <div className="rb-callout" data-tone={tone}>
+    {/* eslint-disable-next-line @next/next/no-img-element -- the design system's own object */}
+    {art.src && <img src={art.src} alt="" aria-hidden="true" />}
+    <div>{title && <strong>{title}</strong>}{description && <MarkdownContent className="doc-chat" text={description} />}</div>
+  </div>;
+}
+
+export function ReplyList({ items, variant, size }: { items: { title: string; subtitle?: string }[]; variant?: string; size?: string }) {
+  const numbered = variant !== "image";
+  return <ol className="rb-list" data-size={size ?? "default"} data-numbered={numbered || undefined}>
+    {items.map((item, index) => <li key={index}>
+      {numbered ? <b aria-hidden="true">{index + 1}</b> : <i aria-hidden="true" />}
+      <span><strong>{item.title}</strong>{item.subtitle && <small>{item.subtitle}</small>}</span>
+    </li>)}
+  </ol>;
+}
+
+export function ReplyFollowUps({ items }: { items: string[] }) {
+  const ask = useContext(ReplyBlocksContext)?.ask;
+  if (!items.length) return null;
+  return <div className="rb-followups" role="group" aria-label="Suggested next messages">
+    {items.map((text, index) => <button key={index} type="button" disabled={!ask} onClick={() => ask?.(text)}>
+      {text}<ArrowRight size={15} strokeWidth={2.6} aria-hidden="true" />
+    </button>)}
+  </div>;
+}
+
+export function ReplySections({ sections, foldable }: { sections: { trigger: string; content: ReactNode }[]; foldable?: boolean }) {
+  return <div className="rb-sections">
+    {sections.map(({ trigger, content }, index) => foldable === false
+      ? <section key={index} className="rb-section"><h4>{trigger}</h4><div>{content}</div></section>
+      : <details key={index} className="rb-section" open={index === 0 || undefined}>
+        <summary><span>{trigger}</span><i aria-hidden="true"><ChevronDown size={15} strokeWidth={2.6} /></i></summary>
+        <div>{content}</div>
+      </details>)}
+  </div>;
+}
+
+export function ReplySteps({ items }: { items: { title: string; details: string }[] }) {
+  return <ol className="rb-steps">
+    {items.map((item, index) => <li key={index}>
+      <b aria-hidden="true">{index + 1}</b>
+      <div><strong>{item.title}</strong>{item.details && <MarkdownContent className="doc-chat" text={item.details} />}</div>
+    </li>)}
+  </ol>;
+}
+
+export function ReplyTags({ tags, size }: { tags: string[]; size?: string }) {
+  return <ul className="rb-tags" data-size={size ?? "md"}>{tags.map((tag, index) => <li key={index}>{tag}</li>)}</ul>;
+}
+
+/* OMA blocks: the workspace's own facts, read in the browser. */
+
+const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const dayTime = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+function when(at: string | null, now: number | null) {
+  if (!at) return "no time yet";
+  const date = new Date(at);
+  if (now !== null && new Date(now).toDateString() === date.toDateString()) return time.format(date);
+  return dayTime.format(date);
+}
+
+function campaignName(data: ReplyData, campaign?: string) {
+  return campaign ? data.campaigns.find(({ id }) => id === campaign)?.name : undefined;
+}
+
+/** The frame of an OMA block: its rows, its empty line, and a link to the page with the rest. */
+function OmaBlock({ label, blocks, rows, empty, more, ready = true }: {
+  label: string;
+  /** False until the browser's clock is known: a period needs it. */
+  ready?: boolean;
+  blocks: ReplyBlocksValue | null;
+  rows: (data: ReplyData) => ReactNode[];
+  empty: (data: ReplyData) => string;
+  more?: { href: string; label: string };
+}) {
+  if (!blocks) return null;
+  const { data, error } = blocks;
+  if (!data || !ready) {
+    return <div className="rb-oma" aria-label={label} aria-busy={!error}>
+      {error && !data ? <p className="rb-note" role="alert">{error}</p> : <p className="rb-note">Loading…</p>}
+    </div>;
+  }
+  const shown = rows(data);
+  return <div className="rb-oma" aria-label={label}>
+    {shown.length ? <ul>{shown}</ul> : <p className="rb-note">{empty(data)}</p>}
+    {data.partial && shown.length > 0 && <p className="rb-note">Some campaigns couldn’t be read, so this may miss a few.</p>}
+    {more && <Link className="rb-more" href={more.href}>{more.label}<ArrowRight size={14} strokeWidth={2.6} aria-hidden="true" /></Link>}
+  </div>;
+}
+
+function PublicationRow({ item, line, action }: { item: ReplyPublication; line: string; action: { href: string; label: string; external?: boolean } }) {
+  return <li>
+    <span className="rb-mark">{item.platform ? <PlatformMark platform={item.platform} size={18} /> : <i aria-hidden="true" />}</span>
+    <span className="rb-row-text"><strong>{item.title || "Untitled"}</strong><small>{line}</small></span>
+    {action.external
+      ? <a className="rb-row-go" href={action.href} target="_blank" rel="noopener noreferrer">{action.label}</a>
+      : <Link className="rb-row-go" href={action.href}>{action.label}</Link>}
+  </li>;
+}
+
+const pastWords: Record<PastPeriod, string> = { today: "today", yesterday: "yesterday", "last-7-days": "in the last 7 days" };
+const nextWords: Record<NextPeriod, string> = { today: "later today", tomorrow: "tomorrow", "next-7-days": "in the next 7 days" };
+
+export function WentOutBlock({ period, campaign }: { period: PastPeriod; campaign?: string }) {
+  const blocks = useReplyData();
+  const now = useNow();
+  return <OmaBlock label={`What went out ${pastWords[period]}`} blocks={blocks}
+    ready={now !== null} rows={(data) => wentOut(data, period, new Date(now ?? 0), campaign).map((item) =>
+      <PublicationRow key={item.id} item={item} line={`${item.campaignName} · ${when(item.at, now)}`}
+        action={item.url ? { href: item.url, label: "See it live", external: true } : { href: approvalPath(item.campaignId, item.id), label: "Open" }} />)}
+    empty={(data) => `Nothing went out ${pastWords[period]}${campaignName(data, campaign) ? " for " + campaignName(data, campaign) : ""}.`}
+    more={{ href: "/calendar", label: "See them in Calendar" }} />;
+}
+
+export function ComingUpBlock({ period, campaign }: { period: NextPeriod; campaign?: string }) {
+  const blocks = useReplyData();
+  const now = useNow();
+  return <OmaBlock label={`What goes out ${nextWords[period]}`} blocks={blocks}
+    ready={now !== null} rows={(data) => comingUp(data, period, new Date(now ?? 0), campaign).map((item) =>
+      <PublicationRow key={item.id} item={item} line={`${item.campaignName} · ${when(item.at, now)}`}
+        action={{ href: approvalPath(item.campaignId, item.id), label: "Open" }} />)}
+    empty={(data) => `Nothing is set to go out ${nextWords[period]}${campaignName(data, campaign) ? " for " + campaignName(data, campaign) : ""}.`}
+    more={{ href: "/calendar", label: "See the Calendar" }} />;
+}
+
+export function WaitingBlock({ campaign }: { campaign?: string }) {
+  const blocks = useReplyData();
+  const now = useNow();
+  return <OmaBlock label="Waiting for your OK" blocks={blocks}
+    rows={(data) => waitingForOk(data, campaign).slice(0, 6).map((item) =>
+      <PublicationRow key={item.id} item={item} line={`${item.campaignName} · ${item.at ? "goes out " + when(item.at, now) : "no time yet"}`}
+        action={{ href: approvalPath(item.campaignId, item.id), label: "Review" }} />)}
+    empty={() => "Nothing is waiting for your OK."}
+    more={{ href: approvalsPath(campaign), label: "Review all in Approvals" }} />;
+}
+
+const stateLabels: Record<ReplyCampaign["state"], { text: string; tone: string }> = {
+  "setting-up": { text: "Setting up", tone: "busy" },
+  ready: { text: "Paused", tone: "plain" },
+  running: { text: "Running", tone: "good" },
+  stopping: { text: "Pausing", tone: "busy" },
+};
+
+export function CampaignsBlock() {
+  const blocks = useReplyData();
+  return <OmaBlock label="Your campaigns" blocks={blocks}
+    rows={(data) => [...data.campaigns]
+      .sort((a, b) => Number(b.state === "running") - Number(a.state === "running"))
+      .map((campaign) => <li key={campaign.id}>
+        <span className="rb-row-text"><strong>{campaign.name}</strong></span>
+        <span className="ds-status" data-tone={stateLabels[campaign.state].tone}><i aria-hidden="true" />{stateLabels[campaign.state].text}</span>
+        <Link className="rb-row-go" href={campaignPath(campaign.id)} aria-label={`Open ${campaign.name}`}>Open</Link>
+      </li>)}
+    empty={() => "There are no campaigns yet."} />;
+}
