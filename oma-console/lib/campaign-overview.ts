@@ -227,6 +227,26 @@ export function goesOutAt(at: Date, now = new Date()) {
   return `on ${days > 1 && days < 7 ? weekday.format(at) : monthDay.format(at)} at ${time}`;
 }
 
+/** When a time that has passed was, as words after "was due": "today at 9:00 AM", "yesterday at 8:30 PM", "on Dec 9 at 8:30 PM". */
+export function wasDueAt(at: Date, now = new Date()) {
+  const days = daysFrom(at, now);
+  const time = clock.format(at);
+  if (days === 0) return `today at ${time}`;
+  if (days === -1) return `yesterday at ${time}`;
+  return `on ${monthDay.format(at)} at ${time}`;
+}
+
+/**
+ * When a draft still waiting for approval was due to go out, once that time has passed; otherwise null. Approving it
+ * then sends it at once, so the reviewer hears that first and can pick a new time instead.
+ */
+export function missedTime(item: CampaignPublication, now: number) {
+  const at = validDate(item.scheduledAt)?.getTime() ?? null;
+  const shape = draftShape(item);
+  if (item.status !== "pending_approval" || at === null || at > now) return null;
+  return shape === "listing" || shape === "launch" || shape === "pull-request" ? null : at;
+}
+
 export type WentOut = { id: string; platform: string; title: string; time: string; url: string };
 
 /** What went out today, in the order it went out, with the link to it where the platform gave one. */

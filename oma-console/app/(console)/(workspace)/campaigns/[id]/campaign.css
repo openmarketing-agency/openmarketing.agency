@@ -429,6 +429,7 @@
 .cmp-dcard-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cmp-dcard-head strong { font-size: 15px; }
 .cmp-dcard-head span { color: var(--ds-body); font-size: 13px; }
+.cmp-dcard-head span[data-late] { color: #5a4508; font-weight: 800; }
 /* "‹ 2 of 5 ›": which card this is, with a step either way. */
 .cmp-pager {
   display: inline-flex;

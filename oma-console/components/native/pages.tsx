@@ -8,7 +8,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock, Monitor, Smartphone, Sparkles, Star } from "lucide-react";
 
+import { useNow } from "@/components/use-now";
 import { MarkdownContent } from "@/components/workspace-document";
+import { missedTime } from "@/lib/campaign-overview";
 import { draftShape, personName } from "@/lib/draft-identity";
 import { emailDocument, isHtmlEmail, plainWords } from "@/lib/email-html";
 import { platformName } from "@/lib/publication-labels";
@@ -35,15 +37,16 @@ function EmailFrame({ html, phone }: { html: string; phone: boolean }) {
     srcDoc={emailDocument(html)} onLoad={fit} style={{ height }} />;
 }
 
-/** When it goes out, as the newsletter's chips say it. */
-function sendTime(item: Item) {
+/** When it goes out, as the newsletter's chips say it. One whose time passed while it waited goes out once approved. */
+function sendTime(item: Item, now: number | null) {
   const at = item.scheduledAt ? new Date(item.scheduledAt) : null;
-  if (!at || Number.isNaN(at.getTime())) return "When you approve it";
+  if (!at || Number.isNaN(at.getTime()) || (now !== null && missedTime(item, now) !== null)) return "When you approve it";
   return at.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 export function EmailLook({ item, edit }: { item: Item; edit?: DraftEdit }) {
   const [phone, setPhone] = useState(false);
+  const now = useNow();
   const { name } = who(item);
   const words = plainWords(item.content.text);
   const subject = item.content.title || words.slice(0, 80);
@@ -51,7 +54,7 @@ export function EmailLook({ item, edit }: { item: Item; edit?: DraftEdit }) {
   const html = isHtmlEmail(item.content.text);
   return <div className="np-mail-wrap">
     <div className="np-mail-chips">
-      <span className="np-chip"><Clock size={14} aria-hidden="true" /><span suppressHydrationWarning>{sendTime(item)}</span></span>
+      <span className="np-chip"><Clock size={14} aria-hidden="true" /><span suppressHydrationWarning>{sendTime(item, now)}</span></span>
       <span className="np-chip"><PlatformMark platform={item.platform} size={16} />via {platformName(item.platform)}</span>
       <span className="np-seg" role="group" aria-label="Preview size">
         <button type="button" aria-pressed={!phone} onClick={() => setPhone(false)}><Monitor size={14} aria-hidden="true" />Desktop</button>

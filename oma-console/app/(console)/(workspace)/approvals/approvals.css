@@ -84,7 +84,7 @@
 
 .ap-note, .ap-standing { margin: 0; color: var(--ds-body); font-size: 14px; line-height: 1.5; }
 .ap-standing { padding: 10px 14px; border-radius: 14px; background: var(--ds-well); font-weight: 700; }
-.ap-note[data-tone="asked"] { padding: 10px 14px; border-radius: 14px; background: #fff6d8; color: #5a4508; font-weight: 700; }
+.ap-note[data-tone="asked"], .ap-note[data-tone="late"] { padding: 10px 14px; border-radius: 14px; background: #fff6d8; color: #5a4508; font-weight: 700; }
 .ap-note a, .ap-standing a, .ap-open { display: inline-flex; align-items: center; gap: 3px; color: var(--ds-link); font-weight: 800; }
 .ap-d .ds-problem { margin: 0; }
 
