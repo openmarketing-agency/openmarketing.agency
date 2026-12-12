@@ -6,12 +6,15 @@ import { useRouter } from "next/navigation";
 import { useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, useTransition, type CSSProperties } from "react";
 import { FileText, Maximize2, Minimize2, Paperclip, Pencil, Plus, RefreshCw, Send, X } from "lucide-react";
 
-import { answerChatPrompt, readChatTurn, readOlderChatMessages, sendChatMessage, steerChatMessage, syncCompletedCampaignChat } from "@/app/actions/chat";
+import {
+  answerChatPrompt, readChatTurn, readOlderChatMessages, readReplyBlocks, readReplyPublication, readReplyTask, sendChatMessage, steerChatMessage, syncCompletedCampaignChat,
+} from "@/app/actions/chat";
 import { maxChatMessageLength, type ActiveAgentRun, type AgentStatus, type ChatHistory, type ChatMessage } from "@/lib/agent-chat";
 import {
   chatFileRefusal, fileSize, maxAttachments, splitAttachments, uploadChatFile, withAttachments, type ChatAttachment,
 } from "@/lib/chat-attachments";
 import { liveChatTimeline } from "@/lib/chat-live-timeline";
+import { splitReply } from "@/lib/reply-program";
 import type { CampaignChanges } from "@/lib/server/agent-workspace";
 import { AgentActivity } from "./agent-activity";
 import { CampaignChatContext } from "./campaign-chat-context";
@@ -20,8 +23,15 @@ import { ChatProgress } from "./chat-progress";
 import { useChatRunEvents, useChatSessionActivity } from "./chat-session-activity";
 import { ChatErrorToastContext } from "./console-shell";
 import { HermesPrompt } from "./hermes-prompt";
+import { ReplyBlocksProvider } from "./reply-blocks";
+import { ReplyView } from "./reply-view";
 import "./hermes-chat.css";
 import "./workspace-document.css";
+import "./native-preview.css";
+// A reply opens Approvals' own cards, so it carries their styles.
+import "@/app/(console)/(workspace)/approvals/approvals.css";
+import "./publication-editor.css";
+import "./reply-blocks.css";
 import { CrewAvatar, CrewStack, Cushion, objects } from "@/components/design-system";
 
 function runKey(threadId: string, campaignId?: string) {
@@ -85,11 +95,21 @@ type Upload = {
   id: string; name: string; size: number; status: "uploading" | "ready" | "failed"; error?: string; saved?: ChatAttachment; percent?: number;
 };
 
+/** A reply: its words, then the components of its OpenUI program, if it has one (`lib/reply-program.ts`). */
+function ReplyBody({ text }: { text: string }) {
+  const { words, program, open } = splitReply(text);
+  return <>
+    {words && <ChatMessageText text={words} markdown />}
+    {program !== null && <ReplyView source={program} streaming={open} />}
+  </>;
+}
+
 /** A sent message: the person's words, and a chip for each file it carried. */
 function MessageBody({ text, user }: { text: string; user: boolean }) {
-  const { text: words, files } = user ? splitAttachments(text) : { text, files: [] };
+  if (!user) return <ReplyBody text={text} />;
+  const { text: words, files } = splitAttachments(text);
   return <>
-    {words && <ChatMessageText text={words} markdown={!user} />}
+    {words && <ChatMessageText text={words} />}
     {files.length > 0 && <ul className="runtime-message-files" aria-label="Attached files">
       {files.map(({ name, size }, index) => <li key={index}><FileText size={14} aria-hidden="true" /><span>{name}</span><em>{size}</em></li>)}
     </ul>}
@@ -183,6 +203,8 @@ export function HermesChat({
   const timeline = liveChatTimeline([...older.filter(({ id }) => !recentIds.has(id)), ...(recent ?? [])],
     live?.updates ?? [], guidance.filter((item) => item.handle === handle));
   const messages = timeline.messages;
+  // A reply's follow-up chips send their words as the next message, only when a new message could be sent now.
+  const ask = canSend && !handle && !uploading ? (text: string) => void send(text) : undefined;
 
   useEffect(() => {
     const log = transcript.current;
@@ -484,6 +506,7 @@ export function HermesChat({
       </div>}
       <AgentActivity showSetup={Boolean(history.active?.isProjectSetup)}>{({ summary, notices }) => <>
         {summary}
+        <ReplyBlocksProvider ask={ask} read={readReplyBlocks} readPublication={readReplyPublication} readTask={readReplyTask} version={messages.length}>
         <div className="runtime-messages" ref={transcript} role="log" aria-label="Conversation">
           {notices}
           {offset != null && <Cushion type="button" size="sm" className="runtime-load-older" disabled={loadingOlder}
@@ -513,11 +536,12 @@ export function HermesChat({
             : item.message && !messages.some(({ text }) => text === item.message) &&
               <div key={item.key} className="runtime-message">
                 {panel && <CrewAvatar role="lead" size={faceSize} title={agentName} className="runtime-message-face" />}
-                <strong>{agentName}</strong><ChatMessageText text={item.message} markdown /></div>)}
+                <strong>{agentName}</strong><ReplyBody text={item.message} /></div>)}
           {live?.children.map(({ id, status, label }) => <div key={id} className="runtime-message from-notification">
             <strong>Subagent {status}</strong>{label && <p>{label}</p>}
           </div>)}
         </div>
+        </ReplyBlocksProvider>
       </>}</AgentActivity>
       {syncStatus ? <div className="runtime-progress">
         <p className="runtime-progress-state" role="status">{syncStatus}</p>

@@ -5,9 +5,13 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/dal";
 import { requireAgentSetup } from "@/lib/server/agent-setup";
-import { readCampaignChanges, syncCampaignChatChanges, WorkspaceRequestError, workspaceId } from "@/lib/server/agent-workspace";
+import { loadAgentWorkspace, readCampaignChanges, syncCampaignChatChanges, WorkspaceRequestError, workspaceId } from "@/lib/server/agent-workspace";
 import { AgentChatError, answerAgentPrompt, getAgentRun, steerAgentRun } from "@/lib/server/agent-chat";
 import { loadOlderChatMessages, sendNativeChatTurn } from "@/lib/server/chat-history";
+import { readReplyData } from "@/lib/server/reply-data";
+import { readCampaignPublication } from "@/lib/server/agent-publications";
+import { readBlockedTask } from "@/lib/server/blocked-tasks";
+import { taskKey } from "@/lib/tasks";
 
 async function withUser<T>(operation: (userId: string) => Promise<T>) {
   const user = await requireUser();
@@ -59,4 +63,39 @@ export async function syncCompletedCampaignChat(id: string, handle: string, prev
 
 export async function answerChatPrompt(handle: string, prompt: unknown) {
   return withUser((userId) => answerAgentPrompt(userId, handle, prompt, "default"));
+}
+
+/** What the team lead's OMA blocks show in this chat: the campaigns, the publications a week either side, and the tasks that wait for the person. */
+export async function readReplyBlocks() {
+  return withUser(() => readReplyData());
+}
+
+/** One blocked task for a reply's task card, as Approvals shows it, with the answers its agent offered. */
+export async function readReplyTask(board: string, id: string) {
+  return withUser(async () => {
+    if (!taskKey.safeParse(board).success || !taskKey.safeParse(id).success) throw new AgentChatError(404, "This task isn’t on its board any more.");
+    try {
+      const { records } = await loadAgentWorkspace();
+      const task = await readBlockedTask(records?.campaigns ?? [], board, id);
+      if (!task) throw new AgentChatError(404, "This task doesn’t wait for you any more.");
+      return task;
+    } catch (error) {
+      if (error instanceof WorkspaceRequestError) throw new AgentChatError(502, "Couldn’t read this task. Try again.");
+      throw error;
+    }
+  });
+}
+
+/** One publication for a reply's Publication block, with what Approvals shows of it. */
+export async function readReplyPublication(campaign: string, id: string) {
+  return withUser(async () => {
+    try {
+      const item = await readCampaignPublication(String(campaign), String(id));
+      if (!item) throw new AgentChatError(404, "This item isn’t in the campaign any more.");
+      return item;
+    } catch (error) {
+      if (error instanceof WorkspaceRequestError) throw new AgentChatError(502, "Couldn’t read this item. Try again.");
+      throw error;
+    }
+  });
 }

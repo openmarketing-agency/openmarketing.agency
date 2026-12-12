@@ -27,7 +27,8 @@ const over = (marks: Record<string, string>) => marks[sessionMark] === "done";
 const startedMark = "started";
 const approvalMark = "first-approval";
 
-function campaignState(campaign: SavedCampaign, settingUp: boolean): SessionCampaign["state"] {
+/** Where a campaign stands, as Home and the team lead's chat blocks show it. */
+export function campaignState(campaign: SavedCampaign, settingUp: boolean): SessionCampaign["state"] {
   if (campaign.lifecycleState === "pausing") return "stopping";
   const installed = campaign.installationState === "installed";
   if (campaign.lifecycleState === "resumed" || (!campaign.lifecycleState && installed)) return "running";

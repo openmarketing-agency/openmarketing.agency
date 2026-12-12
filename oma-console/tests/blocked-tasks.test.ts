@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { readBlockedTasks } from "../lib/server/blocked-tasks";
+import { readBlockedTask, readBlockedTasks } from "../lib/server/blocked-tasks";
 import type { TaskBoard, TaskDetail } from "../lib/tasks";
 
 const task = (id: string, status: string, createdAt = 1, failure = "") => ({
@@ -78,4 +78,13 @@ test("a person step shows the agent's instructions and the previews it links, re
   assert.equal(step.details, reason, "the instructions the summary shortens stay on the card");
   assert.deepEqual(step.previews, kit);
   assert.ok(asked[0].includes(reason), "the block reason and comments are searched for preview links");
+});
+
+test("reads one task for the chat's card while it is still blocked", async () => {
+  const boards = [board("campaign-launch", [task("t2", "blocked", 20), task("t3", "running")], false, "Launch week")];
+  const read = async (_board: string, id: string) => detail(id, { block: { event: 7, options: ["Blue", "Green"] } });
+  const one = await readBlockedTask(campaigns, "campaign-launch", "t2", async () => boards, read, async () => []);
+  assert.deepEqual([one?.id, one?.campaign?.name, one?.block?.options], ["t2", "Product Launch", ["Blue", "Green"]]);
+  assert.equal(await readBlockedTask(campaigns, "campaign-launch", "t3", async () => boards, read), null, "a running task has no card");
+  assert.equal(await readBlockedTask(campaigns, "elsewhere", "t2", async () => boards, read), null);
 });
