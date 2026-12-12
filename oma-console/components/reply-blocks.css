@@ -1,6 +1,6 @@
 /*
  * The team lead's reply components, as the OpenUI × Harbor board draws them: soft slabs, grooves between parts, gold
- * number balls and white pill chips. Link rules use two classes, so the chat's own rule for every link in a message
+ * number balls, icon balls, white pill chips and stills with a play ball. Link rules use two classes, so the chat's own rule for every link in a message
  * doesn't recolour them.
  */
 
@@ -59,6 +59,22 @@
 .rb-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .rb-list li { display: flex; align-items: center; gap: 12px; padding: 6px 4px; }
 .rb-list li > i { flex: none; width: 8px; height: 8px; margin: 0 10px 0 6px; border-radius: 50%; background: var(--ds-edge); }
+/* An item's icon sits in a ball: green for good, peach for bad, gold for a risk, white with a teal icon for a subject. */
+.rb-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 3px 6px -3px rgba(10, 37, 48, 0.35), 0 0 0 1px rgba(10, 37, 48, 0.07);
+  color: var(--ds-link);
+}
+.rb-icon[data-tone="good"] { background: radial-gradient(circle at 34% 28%, #e6f8ec 0%, #bfe9cf 60%, #9edbb6 100%); color: #13603a; box-shadow: inset 0 -3px 6px rgba(0, 0, 0, 0.06), 0 0 0 2px #fff; }
+.rb-icon[data-tone="bad"] { background: radial-gradient(circle at 34% 28%, #ffe3d6 0%, #ffbfa6 60%, #f59f80 100%); color: #7a2a10; box-shadow: inset 0 -3px 6px rgba(0, 0, 0, 0.06), 0 0 0 2px #fff; }
+.rb-icon[data-tone="warning"] { background: radial-gradient(circle at 34% 28%, #fff0bf 0%, #ffe18e 52%, #f4cc5e 100%); color: #5c4a12; box-shadow: inset 0 -3px 6px rgba(0, 0, 0, 0.08), 0 0 0 2px #fff; }
 .rb-list li > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .rb-list strong { color: var(--ds-ink); font-size: 15px; font-weight: 800; line-height: 1.3; }
 .rb-list small { color: var(--ds-muted); font-size: 13.5px; line-height: 1.4; }
@@ -247,11 +263,21 @@
   background: var(--ds-well);
 }
 .rb-mark > i { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-edge); }
+.rb-mark[data-tone="warning"] { background: radial-gradient(circle at 34% 28%, #fff0bf 0%, #ffe18e 52%, #f4cc5e 100%); color: #5c4a12; }
+/* A YouTube row shows the video's still in place of its channel mark. */
+.rb-mark[data-still] { width: 60px; height: 34px; overflow: hidden; border-radius: 9px; }
+.rb-mark[data-still] img { width: 100%; height: 100%; object-fit: cover; }
+/* A campaign's facts: what each line is, small, over its value. */
+.rb-oma > ul > li.rb-fact { min-height: 48px; }
+.rb-fact .rb-row-text small { font-size: 12.5px; font-weight: 700; }
 .rb-row-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
 .rb-row-text :is(strong, small) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .rb-row-text strong { color: var(--ds-ink); font-size: 14.5px; font-weight: 800; line-height: 1.3; }
 .rb-row-text small { color: var(--ds-muted); font-size: 13px; line-height: 1.35; }
-.rb-oma .rb-row-go {
+:is(.rb-oma, .rb-post) .rb-row-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex: none;
   padding: 6px 12px;
   border-radius: 999px;
@@ -263,9 +289,123 @@
   text-decoration: none;
   white-space: nowrap;
 }
-.rb-oma .rb-row-go:hover { color: var(--ds-link); }
+:is(.rb-oma, .rb-post) .rb-row-go:hover { color: var(--ds-link); }
 .rb-oma .rb-more { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px; color: var(--ds-link); font-size: 13.5px; font-weight: 800; text-decoration: none; }
 .rb-oma .rb-more:hover { text-decoration: underline; }
+
+/* Numbers and charts: the dashboard parts in Harbor's analytics theme, at the width of the reply. */
+.rb-chart { min-width: 0; }
+.rb-chart > * { width: 100%; }
+
+/* Videos and previews: a 16:9 still with a play ball, and its title under it. Two or more sit side by side. */
+.rb-card :is(.rb-video, .rb-asset) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 420px;
+  padding: 8px 8px 10px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.06), 0 10px 24px -18px rgba(10, 37, 48, 0.45);
+  color: inherit;
+  text-decoration: none;
+  transition: transform 0.12s ease;
+}
+.rb-card :is(a.rb-video, a.rb-asset):hover { transform: translateY(-1px); }
+.rb-card :is(a.rb-video, a.rb-asset):focus-visible { outline: 3px solid var(--ds-link); outline-offset: 2px; }
+.rb-still {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--ds-well);
+  color: var(--ds-muted);
+}
+.rb-still :is(img, video) { width: 100%; height: 100%; object-fit: cover; }
+.rb-still > i {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 6px 14px -6px rgba(10, 37, 48, 0.6);
+  color: var(--ds-ink);
+}
+.rb-still > i svg { margin-left: 2px; }
+.rb-video-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0 4px; }
+.rb-video-text strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ds-ink); font-size: 14.5px; font-weight: 800; line-height: 1.3; }
+.rb-video-text small { color: var(--ds-muted); font-size: 13px; line-height: 1.35; }
+.rb-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.rb-gallery > :is(.rb-video, .rb-asset) { max-width: none; }
+
+/* A publication as it looks where it goes out, under a bar with its status and next step. */
+.rb-post {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 20px;
+  background: var(--ds-well);
+  box-shadow: inset 0 2px 5px rgba(10, 37, 48, 0.08), inset 0 -1px 0 rgba(255, 255, 255, 0.9);
+}
+.rb-post-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 2px; }
+.rb-post-look { display: flex; justify-content: center; min-width: 0; max-height: 640px; overflow: auto; border-radius: 14px; }
+.rb-post-look > * { max-width: 100%; }
+
+/* A quote: someone's own words beside a groove, with who wrote them. */
+.rb-quote { position: relative; margin: 0; padding: 4px 0 4px 20px; }
+.rb-quote::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  border-radius: 4px;
+  background: #ece7df;
+  box-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.16);
+}
+.rb-quote blockquote { margin: 0; color: var(--ds-ink); font-size: 15.5px; font-style: italic; line-height: 1.5; white-space: pre-line; }
+.rb-quote figcaption { margin-top: 6px; color: var(--ds-muted); font-size: 13px; font-weight: 700; }
+.rb-card .rb-quote figcaption a { color: var(--ds-link); text-decoration: none; }
+.rb-card .rb-quote figcaption a:hover { text-decoration: underline; }
+
+/* Text to paste: a well with its kind and a Copy pill. */
+.rb-code { overflow: hidden; border-radius: 16px; background: var(--ds-well); box-shadow: inset 0 2px 5px rgba(10, 37, 48, 0.1), inset 0 -1px 0 rgba(255, 255, 255, 0.9); }
+.rb-code-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 0 14px; color: var(--ds-muted); font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+.rb-code-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 2px 5px -3px rgba(10, 37, 48, 0.35), 0 0 0 1px rgba(10, 37, 48, 0.07);
+  color: var(--ds-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+.rb-code-bar button:focus-visible { outline: 3px solid var(--ds-link); outline-offset: 2px; }
+.rb-code pre { margin: 0; padding: 10px 14px 14px; overflow-x: auto; color: var(--ds-ink); font-family: var(--ds-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 13px; line-height: 1.55; }
+
+/* Tabs: a well with the open tab as a white pill, as on Approvals. */
+.rb-tabs { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rb-tab-bar { display: inline-flex; align-self: flex-start; flex-wrap: wrap; gap: 4px; max-width: 100%; padding: 4px; border-radius: 15px; background: var(--ds-well);
+  box-shadow: inset 0 2px 5px rgba(10, 37, 48, 0.1), inset 0 1px 1px rgba(10, 37, 48, 0.06), inset 0 -1px 0 rgba(255, 255, 255, 0.9); }
+.rb-tab-bar button { height: 34px; padding: 0 14px; border: 0; border-radius: 11px; background: transparent; color: var(--ds-muted); font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.rb-tab-bar button.on { background: #fff; color: var(--ds-ink); box-shadow: 0 4px 10px -5px rgba(10, 37, 48, 0.45), 0 0 0 1px rgba(10, 37, 48, 0.05); }
+.rb-tab-bar button:focus-visible { outline: 3px solid var(--ds-link); outline-offset: 2px; }
+.rb-tab-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
 /* In the narrow side panel a campaign's status goes under its name, so the name keeps its room. */
 @container (max-width: 400px) {
@@ -276,5 +416,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rb-followups button, .rb-section > summary i { transition: none; }
+  .rb-followups button, .rb-section > summary i, .rb-card :is(.rb-video, .rb-asset) { transition: none; }
 }

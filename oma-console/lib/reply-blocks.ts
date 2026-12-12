@@ -1,7 +1,7 @@
 /**
- * What the team lead's OMA blocks show: the workspace's campaigns and its publications from a week back to a week
- * ahead, read once for the chat, and which of them each block lists. Days are the person's own: the chat filters in
- * the browser, where "yesterday" means their yesterday.
+ * What the team lead's OMA blocks show: the workspace's campaigns, its publications from a week back to a week ahead,
+ * and the tasks that wait for the person, read once for the chat, and which of them each block lists. Days are the
+ * person's own: the chat filters in the browser, where "yesterday" means their yesterday.
  */
 
 export type ReplyCampaign = { id: string; name: string; state: "setting-up" | "ready" | "running" | "stopping" };
@@ -16,9 +16,14 @@ export type ReplyPublication = {
   url: string | null;
 };
 
+/** A task an agent stopped on that waits for the person: a question, a review, or a step only they can take. */
+export type ReplyTask = { board: string; id: string; title: string; campaignId: string | null; campaignName: string };
+
 export type ReplyData = {
   campaigns: ReplyCampaign[];
   publications: ReplyPublication[];
+  /** The tasks that wait for the person; null when the task boards couldn't be read. */
+  tasks: ReplyTask[] | null;
   /** Campaigns whose publications couldn't be read. */
   unreadCampaigns: string[];
   /** The calendar was cut short or had items it couldn't read, so any list may miss some. */
@@ -71,13 +76,43 @@ export function comingUp(data: ReplyData, period: NextPeriod, now: Date, campaig
   return within(going, periodRange(period, now, true)).sort(byTime);
 }
 
-/** Drafts waiting for the person's OK: those with a time first, soonest first, then those without one. */
 /** Whether a list of publications, for one campaign or all of them, may miss some. */
 export function mayMiss(data: ReplyData, campaign?: string) {
   return data.incomplete || (campaign ? data.unreadCampaigns.includes(campaign) : data.unreadCampaigns.length > 0);
 }
 
+/** Drafts waiting for the person's OK: those with a time first, soonest first, then those without one. */
 export function waitingForOk(data: ReplyData, campaign?: string) {
   return data.publications.filter((item) => item.status === "pending_approval" && inCampaign(campaign)(item))
     .sort((a, b) => (a.at ? 0 : 1) - (b.at ? 0 : 1) || byTime(a, b));
+}
+
+/** The tasks that wait for the person, for one campaign or all of them. */
+export function needsYou(data: ReplyData, campaign?: string) {
+  return (data.tasks ?? []).filter((task) => !campaign || task.campaignId === campaign);
+}
+
+/** Where a campaign stands this week: what went out, what goes out next, and what waits for the person. */
+export function campaignWeek(data: ReplyData, campaign: string, now: Date) {
+  return {
+    wentOut: wentOut(data, "last-7-days", now, campaign).length,
+    next: comingUp(data, "next-7-days", now, campaign)[0] ?? null,
+    waiting: waitingForOk(data, campaign).length + needsYou(data, campaign).length,
+  };
+}
+
+const youtubeHosts = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtube-nocookie.com"]);
+
+/** The ID of a YouTube video link: a watch, short, live or youtu.be link. Anything else has none. */
+export function youtubeId(link: string | null | undefined) {
+  const url = URL.parse(link ?? "");
+  if (!url || url.protocol !== "https:" || !youtubeHosts.has(url.hostname)) return null;
+  const id = url.hostname === "youtu.be" ? url.pathname.slice(1)
+    : url.searchParams.get("v") ?? url.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1] ?? "";
+  return /^[\w-]{11}$/.test(id) ? id : null;
+}
+
+/** YouTube's own still for a video, from its ID: the only picture a reply loads from outside the Console. */
+export function youtubeStill(id: string) {
+  return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 }

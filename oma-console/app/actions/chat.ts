@@ -9,6 +9,7 @@ import { readCampaignChanges, syncCampaignChatChanges, WorkspaceRequestError, wo
 import { AgentChatError, answerAgentPrompt, getAgentRun, steerAgentRun } from "@/lib/server/agent-chat";
 import { loadOlderChatMessages, sendNativeChatTurn } from "@/lib/server/chat-history";
 import { readReplyData } from "@/lib/server/reply-data";
+import { readCampaignPublication } from "@/lib/server/agent-publications";
 
 async function withUser<T>(operation: (userId: string) => Promise<T>) {
   const user = await requireUser();
@@ -62,7 +63,21 @@ export async function answerChatPrompt(handle: string, prompt: unknown) {
   return withUser((userId) => answerAgentPrompt(userId, handle, prompt, "default"));
 }
 
-/** What the team lead's OMA blocks show in this chat: the campaigns, and the publications a week either side. */
+/** What the team lead's OMA blocks show in this chat: the campaigns, the publications a week either side, and the tasks that wait for the person. */
 export async function readReplyBlocks() {
   return withUser(() => readReplyData());
+}
+
+/** One publication for a reply's Publication block, with what Approvals shows of it. */
+export async function readReplyPublication(campaign: string, id: string) {
+  return withUser(async () => {
+    try {
+      const item = await readCampaignPublication(String(campaign), String(id));
+      if (!item) throw new AgentChatError(404, "This item isn’t in the campaign any more.");
+      return item;
+    } catch (error) {
+      if (error instanceof WorkspaceRequestError) throw new AgentChatError(502, "Couldn’t read this item. Try again.");
+      throw error;
+    }
+  });
 }

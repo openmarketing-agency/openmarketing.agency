@@ -4,11 +4,15 @@
  * The components a team-lead reply in the Console can carry, drawn as on the OpenUI × Harbor board: a card with its
  * sources, headings, text, callouts, lists, sections, steps, tags and follow-up chips. The OMA blocks (what went out,
  * what goes out next, what waits for the person, the campaigns) take IDs and periods only and read the workspace
- * themselves, so their names, times and links are the workspace's own, never the model's.
- * Their styles are in `reply-blocks.css`, which the chat loads.
+ * themselves, so their names, times and links are the workspace's own, never the model's. Media and quotes are in
+ * `reply-media.tsx`. Their styles are in `reply-blocks.css`, which the chat loads.
  */
 
-import { ArrowRight, ChevronDown } from "lucide-react";
+import {
+  ArrowRight, CalendarDays, Check, ChevronDown, Clock, DollarSign, Eye, FileText, Flag, Globe, Hand, Heart, Image as Picture,
+  Info, Lightbulb, Link2, Lock, Mail, MessageCircle, MousePointerClick, Rocket, Search, Star, Target, ThumbsUp, TrendingDown,
+  TrendingUp, TriangleAlert, User, Users, Video, X, type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -16,16 +20,22 @@ import { objects } from "@/components/design-system";
 import { PlatformMark } from "@/components/native-preview";
 import { useNow } from "@/components/use-now";
 import { MarkdownContent } from "@/components/workspace-document";
+import type { Item } from "@/components/native/parts";
 import { approvalPath, approvalsPath, campaignPath } from "@/lib/console-links";
 import {
-  comingUp, mayMiss, waitingForOk, wentOut, type NextPeriod, type PastPeriod, type ReplyCampaign, type ReplyData, type ReplyPublication,
+  campaignWeek, comingUp, mayMiss, needsYou, waitingForOk, wentOut, youtubeId, youtubeStill,
+  type NextPeriod, type PastPeriod, type ReplyCampaign, type ReplyData, type ReplyPublication,
 } from "@/lib/reply-blocks";
+import { taskHref } from "@/lib/tasks";
 
 type ReadResult = { ok: true; data: ReplyData } | { ok: false; message: string };
+export type PublicationResult = { ok: true; data: Item } | { ok: false; message: string };
 
 type ReplyBlocksValue = {
   /** Sends a follow-up as the person's next message. Absent while the chat can't send. */
   ask?: (text: string) => void;
+  /** Reads one publication, with what Approvals shows of it. */
+  readPublication?: (campaign: string, id: string) => Promise<PublicationResult>;
   /** Asks for the workspace's data once for every block on screen; again after `version` changes. */
   request: () => void;
   data?: ReplyData;
@@ -38,9 +48,10 @@ const ReplyBlocksContext = createContext<ReplyBlocksValue | null>(null);
  * Gives the chat's replies their follow-up action and one shared read of the workspace. The read happens only when a
  * block asks for it, and again once `version` changes (a new reply came in); the last read stays on screen meanwhile.
  */
-export function ReplyBlocksProvider({ ask, read, version, children }: {
+export function ReplyBlocksProvider({ ask, read, readPublication, version, children }: {
   ask?: (text: string) => void;
   read: () => Promise<ReadResult>;
+  readPublication?: (campaign: string, id: string) => Promise<PublicationResult>;
   version: number;
   children?: ReactNode;
 }) {
@@ -56,8 +67,12 @@ export function ReplyBlocksProvider({ ask, read, version, children }: {
       .catch(() => setResult((last) => ({ version, data: last?.data, error: "Couldn’t read your campaigns. Try again." })))
       .finally(() => { if (reading.current === version) reading.current = null; });
   }, [read, version, result?.version]);
-  const value = useMemo(() => ({ ask, request, data: result?.data, error: result?.error }), [ask, request, result]);
+  const value = useMemo(() => ({ ask, readPublication, request, data: result?.data, error: result?.error }), [ask, readPublication, request, result]);
   return <ReplyBlocksContext.Provider value={value}>{children}</ReplyBlocksContext.Provider>;
+}
+
+export function useReplyBlocks() {
+  return useContext(ReplyBlocksContext);
 }
 
 function useReplyData() {
@@ -114,13 +129,30 @@ export function ReplyCallout({ variant, title, description }: { variant: string;
   </div>;
 }
 
-export function ReplyList({ items, variant }: { items: { title: string; subtitle?: string }[]; variant?: string }) {
+/** The icons a list item can carry, each with the tone it is drawn in: good, bad and warning ones colour the ball. */
+export const listIcons: Record<string, [LucideIcon, "good" | "bad" | "warning" | "plain"]> = {
+  check: [Check, "good"], x: [X, "bad"], alert: [TriangleAlert, "warning"], info: [Info, "plain"],
+  "trending-up": [TrendingUp, "good"], "trending-down": [TrendingDown, "bad"], target: [Target, "plain"], flag: [Flag, "plain"],
+  clock: [Clock, "plain"], calendar: [CalendarDays, "plain"], users: [Users, "plain"], user: [User, "plain"],
+  mail: [Mail, "plain"], message: [MessageCircle, "plain"], video: [Video, "plain"], image: [Picture, "plain"],
+  doc: [FileText, "plain"], link: [Link2, "plain"], search: [Search, "plain"], globe: [Globe, "plain"],
+  eye: [Eye, "plain"], click: [MousePointerClick, "plain"], "thumbs-up": [ThumbsUp, "plain"], heart: [Heart, "plain"],
+  star: [Star, "plain"], money: [DollarSign, "plain"], idea: [Lightbulb, "plain"], launch: [Rocket, "plain"],
+  hand: [Hand, "plain"], lock: [Lock, "plain"],
+};
+
+export function ReplyList({ items, variant }: { items: { title: string; subtitle?: string; icon?: string }[]; variant?: string }) {
   const numbered = variant === "number";
   return <ol className="rb-list" data-numbered={numbered || undefined}>
-    {items.map((item, index) => <li key={index}>
-      {numbered ? <b aria-hidden="true">{index + 1}</b> : <i aria-hidden="true" />}
-      <span><strong>{item.title}</strong>{item.subtitle && <small>{item.subtitle}</small>}</span>
-    </li>)}
+    {items.map((item, index) => {
+      const [Icon, tone] = item.icon ? listIcons[item.icon] ?? [] : [];
+      return <li key={index}>
+        {numbered ? <b aria-hidden="true">{index + 1}</b>
+          : Icon ? <span className="rb-icon" data-tone={tone} aria-hidden="true"><Icon size={16} strokeWidth={2.4} /></span>
+          : <i aria-hidden="true" />}
+        <span><strong>{item.title}</strong>{item.subtitle && <small>{item.subtitle}</small>}</span>
+      </li>;
+    })}
   </ol>;
 }
 
@@ -204,8 +236,12 @@ function OmaBlock({ label, blocks, rows, empty, more, ready = true, mayMiss }: {
 }
 
 function PublicationRow({ item, line, action }: { item: ReplyPublication; line: string; action: { href: string; label: string; external?: boolean } }) {
+  const video = youtubeId(item.url);
   return <li>
-    <span className="rb-mark">{item.platform ? <PlatformMark platform={item.platform} size={18} /> : <i aria-hidden="true" />}</span>
+    {video
+      // eslint-disable-next-line @next/next/no-img-element -- YouTube's own still, at its own address
+      ? <span className="rb-mark" data-still=""><img src={youtubeStill(video)} alt="" loading="lazy" referrerPolicy="no-referrer" /></span>
+      : <span className="rb-mark">{item.platform ? <PlatformMark platform={item.platform} size={18} /> : <i aria-hidden="true" />}</span>}
     <span className="rb-row-text"><strong>{item.title || "Untitled"}</strong><small>{line}</small></span>
     {action.external
       ? <a className="rb-row-go" href={action.href} target="_blank" rel="noopener noreferrer">{action.label}</a>
@@ -267,4 +303,49 @@ export function CampaignsBlock() {
         <Link className="rb-row-go" href={campaignPath(campaign.id)} aria-label={`Open ${campaign.name}`}>Open</Link>
       </li>)}
     empty={() => "There are no campaigns yet."} />;
+}
+
+export function NeedsYouBlock({ campaign }: { campaign?: string }) {
+  const blocks = useReplyData();
+  return <OmaBlock label="Tasks that need you" blocks={blocks}
+    rows={(data) => needsYou(data, campaign).slice(0, 6).map((task) => <li key={task.board + "/" + task.id}>
+      <span className="rb-mark" data-tone="warning"><Hand size={17} strokeWidth={2.4} aria-hidden="true" /></span>
+      <span className="rb-row-text"><strong>{task.title}</strong><small>{task.campaignName}</small></span>
+      <Link className="rb-row-go" href={taskHref(undefined, { board: task.board, id: task.id })}>Open</Link>
+    </li>)}
+    empty={(data) => data.tasks === null ? "Couldn’t read your tasks. Try again in a moment." : "No task needs you right now."}
+    more={{ href: "/tasks", label: "See all tasks" }} />;
+}
+
+export function CampaignBlock({ campaign }: { campaign: string }) {
+  const blocks = useReplyData();
+  const now = useNow();
+  const found = blocks?.data?.campaigns.find(({ id }) => id === campaign);
+  return <OmaBlock label={found?.name ?? "Campaign"} blocks={blocks} ready={now !== null}
+    rows={(data) => {
+      if (!found) return [];
+      const week = campaignWeek(data, campaign, new Date(now ?? 0));
+      const state = stateLabels[found.state];
+      return [
+        <li key="state" className="rb-fact">
+          <span className="rb-row-text"><small>Status</small></span>
+          <span className="ds-status" data-tone={state.tone}><i aria-hidden="true" />{state.text}</span>
+        </li>,
+        <li key="went" className="rb-fact">
+          <span className="rb-row-text"><small>Went out in the last 7 days</small>
+            <strong>{week.wentOut === 1 ? "1 item" : `${week.wentOut} items`}</strong></span>
+        </li>,
+        <li key="next" className="rb-fact">
+          <span className="rb-row-text"><small>Goes out next</small>
+            <strong>{week.next ? `${week.next.title || "Untitled"} · ${when(week.next.at, now)}` : "Nothing set for the next 7 days"}</strong></span>
+        </li>,
+        <li key="waiting" className="rb-fact">
+          <span className="rb-row-text"><small>Waiting for you</small>
+            <strong>{week.waiting === 0 ? "Nothing" : week.waiting === 1 ? "1 item" : `${week.waiting} items`}</strong></span>
+          {week.waiting > 0 && <Link className="rb-row-go" href={approvalsPath(campaign)}>Review</Link>}
+        </li>,
+      ];
+    }}
+    empty={() => "This campaign isn’t in your workspace."}
+    more={found ? { href: campaignPath(campaign), label: `Open ${found.name}` } : undefined} />;
 }

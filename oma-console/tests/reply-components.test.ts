@@ -8,7 +8,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { ReplyBlocksProvider } from "../components/reply-blocks";
 import { ReplyView } from "../components/reply-view";
-import { comingUp, mayMiss, periodRange, waitingForOk, wentOut, type ReplyData, type ReplyPublication } from "../lib/reply-blocks";
+import {
+  campaignWeek, comingUp, mayMiss, needsYou, periodRange, waitingForOk, wentOut, youtubeId, type ReplyData, type ReplyPublication,
+} from "../lib/reply-blocks";
 import { replyLibrary } from "../lib/reply-library";
 import { splitReply } from "../lib/reply-program";
 import { chatInstructions, replyExamples } from "../lib/server/chat-instructions";
@@ -52,6 +54,8 @@ test("The Console's notes ask for the reply components, and their examples parse
   assert.match(chatInstructions, /```openui/);
   assert.match(chatInstructions, /WentOut\(period: "today" \| "yesterday" \| "last-7-days", campaign\?: string\)/);
   assert.doesNotMatch(chatInstructions, /charts for trends|forms for input/, "only components the library has");
+  assert.doesNotMatch(chatInstructions, /SegmentedBar|Scatter|compare is on/, "the dashboard parts' notes fit the chat");
+  assert.match(chatInstructions, /GoodWhen is "up", "down" or "neutral"/, "the number types are explained");
   assert.match(chatInstructions, /replaces the emoji status layout/);
 });
 
@@ -80,6 +84,10 @@ const data: ReplyData = {
     item({ id: "i", status: "pending_approval", at: at(12, 9) }),
     item({ id: "j", status: "published", at: at(9, 11), campaignId: "presentation-pulse", campaignName: "Presentation Pulse" }),
   ],
+  tasks: [
+    { board: "campaign-buying-intent", id: "t1", title: "Which subreddits may we post in?", campaignId: "buying-intent", campaignName: "Buying-Intent Listening" },
+    { board: "growth", id: "t2", title: "Connect Search Console", campaignId: null, campaignName: "Growth" },
+  ],
   unreadCampaigns: ["authority"],
   incomplete: false,
 };
@@ -100,6 +108,22 @@ test("The OMA blocks list the workspace's publications for the person's own days
   assert.equal(mayMiss(data, "authority"), true);
   assert.equal(mayMiss(data, "presentation-pulse"), false, "this one was read");
   assert.equal(mayMiss({ ...data, unreadCampaigns: [], incomplete: true }, "presentation-pulse"), true);
+  assert.deepEqual(needsYou(data).map(({ id }) => id), ["t1", "t2"]);
+  assert.deepEqual(needsYou(data, "buying-intent").map(({ id }) => id), ["t1"]);
+  assert.deepEqual(needsYou({ ...data, tasks: null }), [], "no tasks when the boards couldn't be read");
+  const week = campaignWeek(data, "buying-intent", now);
+  assert.deepEqual([week.wentOut, week.next?.id, week.waiting], [4, "e", 3], "4 went out, e is next, 2 drafts and 1 task wait");
+});
+
+test("Only a YouTube video link gives a still", () => {
+  assert.equal(youtubeId("https://www.youtube.com/watch?v=Aa1Bb2Cc3Dd&t=30"), "Aa1Bb2Cc3Dd");
+  assert.equal(youtubeId("https://youtu.be/Aa1Bb2Cc3Dd"), "Aa1Bb2Cc3Dd");
+  assert.equal(youtubeId("https://www.youtube.com/shorts/Aa1Bb2Cc3Dd"), "Aa1Bb2Cc3Dd");
+  assert.equal(youtubeId("http://www.youtube.com/watch?v=Aa1Bb2Cc3Dd"), null, "https only");
+  assert.equal(youtubeId("https://youtube.com.evil.example/watch?v=Aa1Bb2Cc3Dd"), null);
+  assert.equal(youtubeId("https://www.youtube.com/watch?v=short"), null);
+  assert.equal(youtubeId("https://vimeo.com/123"), null);
+  assert.equal(youtubeId(null), null);
 });
 
 test("A reply's program draws as Harbor components, and the OMA blocks wait for the workspace", () => {
@@ -107,7 +131,9 @@ test("A reply's program draws as Harbor components, and the OMA blocks wait for 
   const html = renderToStaticMarkup(createElement(ReplyBlocksProvider,
     { ask: () => {}, read: async () => ({ ok: true as const, data }), version: 1 },
     createElement(ReplyView, { source: program, streaming: false })));
-  assert.match(html, /class="rb-list"[^>]*data-numbered="true"/);
+  assert.match(html, /class="rb-chart"/);
+  assert.match(html, /Signups by day/);
+  assert.match(html, /<ol class="rb-list"><li><i aria-hidden="true"><\/i>/, "reasons of equal weight get dots");
   assert.match(html, /<strong>Google stopped finding the blog archive<\/strong><small>Search visits fell by a third/);
   assert.match(html, /class="rb-callout" data-tone="success"/);
   assert.match(html, /<button type="button">Approve the tutorial for tomorrow/);
@@ -126,4 +152,58 @@ test("A reply's program draws as Harbor components, and the OMA blocks wait for 
   assert.match(groups, /<section class="rb-section"><h4>What works<\/h4>/, "each group has its heading");
   assert.match(groups, /<h4>What needs work<\/h4>/);
   assert.doesNotMatch(groups, /data-numbered/, "points of equal weight get dots, not numbers");
+  assert.match(groups, /class="rb-icon" data-tone="good"/, "a check marks what works");
+  assert.match(groups, /class="rb-icon" data-tone="warning"/);
+  assert.match(groups, /class="rb-icon" data-tone="bad"/);
+
+  const videos = renderToStaticMarkup(createElement(ReplyView, { source: splitReply(replyExamples[3].reply).program!, streaming: false }));
+  assert.match(videos, /class="rb-gallery"/);
+  assert.match(videos, /<a class="rb-video" href="https:\/\/www.youtube.com\/watch\?v=Aa1Bb2Cc3Dd" target="_blank" rel="noopener noreferrer">/);
+  assert.match(videos, /src="https:\/\/i.ytimg.com\/vi\/Aa1Bb2Cc3Dd\/hqdefault.jpg"/);
+  assert.match(videos, /New subscribers/);
+});
+
+/** Every part the library offers, as the model would write it. */
+const catalog = `root = Card([head, said, code, nums, charts, tabs, media, facts])
+head = CardHeader("Launch week", "What happened and what's next")
+said = Quote("This saved me a weekend of setup.", "u/selfhoster", "Reddit", "https://reddit.com/r/selfhosted/1")
+code = CodeBlock("html", "<meta name=\\"robots\\" content=\\"index\\">")
+nums = Kpis([k1, k2])
+k1 = Kpi("Visits", 4210, "compact", 3900, "up", null, Trend([3, 4, 5, 4, 6, 7, 8]))
+k2 = Kpi("Signups", 31, "number", 40, "up", null, Progress(50))
+charts = SectionBlock([s1, s2], false)
+s1 = SectionItem("where", "Where visits came from", [c1, c2])
+c1 = Chart("Visits by channel", [Bars(["Search", "Reddit", "Email"], [Series("Visits", [2100, 1300, 810])])])
+c2 = Chart("From visit to paid plan", [Funnel(["Visits", "Signups", "Paid"], [4210, 31, 4])])
+s2 = SectionItem("goals", "Goals", [c3, c4])
+c3 = Chart("This month", [Goal("Signups", 31, 50), Goal("Posts", 18, 20)])
+c4 = Chart("Top pages", [Leaderboard(["/docs", "/pricing"], [1200, 640], "number")], "Last 7 days")
+tabs = Tabs([t1, t2])
+t1 = TabItem("a", "Subject A", [TextContent("Your first campaign, in 10 minutes")])
+t2 = TabItem("b", "Subject B", [TextContent("Self-host your marketing team")])
+media = Gallery([Video("https://vimeo.com/1", "Launch teaser"), Asset("launch-week", "hero-image")])
+facts = SectionBlock([f1, f2])
+f1 = SectionItem("needs", "Needs you", [NeedsYou(), Campaign("buying-intent")])
+f2 = SectionItem("post", "Tomorrow's post", [Publication("buying-intent", "pub_123")])`;
+
+test("Every part of the library parses, and draws without a picture from the model", () => {
+  const { root, meta } = parser.parse(catalog);
+  assert.equal(root?.typeName, "Card");
+  assert.deepEqual(meta.errors, []);
+  assert.deepEqual(meta.unresolved, []);
+  const html = renderToStaticMarkup(createElement(ReplyBlocksProvider,
+    { read: async () => ({ ok: true as const, data }), readPublication: async () => ({ ok: false as const, message: "x" }), version: 1 },
+    createElement(ReplyView, { source: catalog, streaming: false })));
+  assert.match(html, /<figure class="rb-quote"><blockquote>This saved me a weekend of setup.<\/blockquote>/);
+  assert.match(html, /<pre><code>&lt;meta name=&quot;robots&quot;/);
+  assert.match(html, /role="tablist"/);
+  assert.match(html, /<a class="rb-video" href="https:\/\/vimeo.com\/1"[^>]*><span class="rb-still" data-empty="">/, "no still for a video YouTube doesn't host");
+  assert.match(html, /aria-label="Tasks that need you"/);
+  assert.doesNotMatch(html, /<img[^>]+src="(?!https:\/\/i\.ytimg\.com\/)/, "no picture from an address the model wrote");
+  assert.doesNotMatch(html, /couldn’t be shown/);
+
+  const unsafe = renderToStaticMarkup(createElement(ReplyView, {
+    source: 'root = Card([v])\nv = Video("javascript:alert(1)", "Bad link")', streaming: false,
+  }));
+  assert.doesNotMatch(unsafe, /href="javascript/);
 });

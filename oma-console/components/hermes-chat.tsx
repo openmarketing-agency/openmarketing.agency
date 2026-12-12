@@ -7,7 +7,7 @@ import { useCallback, useContext, useEffect, useId, useRef, useState, useSyncExt
 import { FileText, Maximize2, Minimize2, Paperclip, Pencil, Plus, RefreshCw, Send, X } from "lucide-react";
 
 import {
-  answerChatPrompt, readChatTurn, readOlderChatMessages, readReplyBlocks, sendChatMessage, steerChatMessage, syncCompletedCampaignChat,
+  answerChatPrompt, readChatTurn, readOlderChatMessages, readReplyBlocks, readReplyPublication, sendChatMessage, steerChatMessage, syncCompletedCampaignChat,
 } from "@/app/actions/chat";
 import { maxChatMessageLength, type ActiveAgentRun, type AgentStatus, type ChatHistory, type ChatMessage } from "@/lib/agent-chat";
 import {
@@ -27,6 +27,7 @@ import { ReplyBlocksProvider } from "./reply-blocks";
 import { ReplyView } from "./reply-view";
 import "./hermes-chat.css";
 import "./workspace-document.css";
+import "./native-preview.css";
 import "./reply-blocks.css";
 import { CrewAvatar, CrewStack, Cushion, objects } from "@/components/design-system";
 
@@ -486,7 +487,7 @@ export function HermesChat({
       </div>}
       <AgentActivity showSetup={Boolean(history.active?.isProjectSetup)}>{({ summary, notices }) => <>
         {summary}
-        <ReplyBlocksProvider ask={ask} read={readReplyBlocks} version={messages.length}>
+        <ReplyBlocksProvider ask={ask} read={readReplyBlocks} readPublication={readReplyPublication} version={messages.length}>
         <div className="runtime-messages" ref={transcript} role="log" aria-label="Conversation">
           {notices}
           {offset != null && <Cushion type="button" size="sm" className="runtime-load-older" disabled={loadingOlder}
