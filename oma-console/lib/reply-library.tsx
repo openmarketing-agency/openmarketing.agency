@@ -58,12 +58,10 @@ const ListItem = defineComponent({
 
 const ListBlock = defineComponent({
   name: "ListBlock",
-  description: "Items such as findings, points or options, with a dot each. variant number numbers them, only when their order matters, as in a ranking; size small packs them closer.",
-  props: z.object({
-    items: z.array(ListItem.ref).min(1).max(8), variant: z.enum(["number", "image"]).optional(), size: z.enum(["default", "small"]).optional(),
-  }),
+  description: "Items such as findings, points or options, with a dot each. variant number numbers them, only when their order matters, as in a ranking.",
+  props: z.object({ items: z.array(ListItem.ref).min(1).max(8), variant: z.enum(["number", "image"]).optional() }),
   component: ({ props }) => <ReplyList items={childProps<{ title: string; subtitle?: string }>(props.items, "ListItem", "title")}
-    variant={props.variant} size={props.size} />,
+    variant={props.variant} />,
 });
 
 const FollowUpItem = defineComponent({
