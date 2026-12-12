@@ -19,8 +19,10 @@ export type ReplyPublication = {
 export type ReplyData = {
   campaigns: ReplyCampaign[];
   publications: ReplyPublication[];
-  /** Some campaigns' publications couldn't be read, so a list may miss some. */
-  partial: boolean;
+  /** Campaigns whose publications couldn't be read. */
+  unreadCampaigns: string[];
+  /** The calendar was cut short or had items it couldn't read, so any list may miss some. */
+  incomplete: boolean;
 };
 
 /** How far back and ahead the chat reads publications, in days: the longest period a block names, and a day more. */
@@ -70,6 +72,11 @@ export function comingUp(data: ReplyData, period: NextPeriod, now: Date, campaig
 }
 
 /** Drafts waiting for the person's OK: those with a time first, soonest first, then those without one. */
+/** Whether a list of publications, for one campaign or all of them, may miss some. */
+export function mayMiss(data: ReplyData, campaign?: string) {
+  return data.incomplete || (campaign ? data.unreadCampaigns.includes(campaign) : data.unreadCampaigns.length > 0);
+}
+
 export function waitingForOk(data: ReplyData, campaign?: string) {
   return data.publications.filter((item) => item.status === "pending_approval" && inCampaign(campaign)(item))
     .sort((a, b) => (a.at ? 0 : 1) - (b.at ? 0 : 1) || byTime(a, b));

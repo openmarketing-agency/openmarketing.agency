@@ -18,7 +18,7 @@ import { useNow } from "@/components/use-now";
 import { MarkdownContent } from "@/components/workspace-document";
 import { approvalPath, approvalsPath, campaignPath } from "@/lib/console-links";
 import {
-  comingUp, waitingForOk, wentOut, type NextPeriod, type PastPeriod, type ReplyCampaign, type ReplyData, type ReplyPublication,
+  comingUp, mayMiss, waitingForOk, wentOut, type NextPeriod, type PastPeriod, type ReplyCampaign, type ReplyData, type ReplyPublication,
 } from "@/lib/reply-blocks";
 
 type ReadResult = { ok: true; data: ReplyData } | { ok: false; message: string };
@@ -160,8 +160,8 @@ export function ReplyTags({ tags, size }: { tags: string[]; size?: string }) {
 
 /* OMA blocks: the workspace's own facts, read in the browser. */
 
-const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const dayTime = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const dayTime = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 function when(at: string | null, now: number | null) {
   if (!at) return "no time yet";
@@ -175,12 +175,12 @@ function campaignName(data: ReplyData, campaign?: string) {
 }
 
 /** The frame of an OMA block: its rows, its empty line, and a link to the page with the rest. */
-function OmaBlock({ label, blocks, rows, empty, more, ready = true, publications = true }: {
+function OmaBlock({ label, blocks, rows, empty, more, ready = true, mayMiss }: {
   label: string;
   /** False until the browser's clock is known: a period needs it. */
   ready?: boolean;
-  /** The rows come from the publication calendar, so a campaign it couldn't read may be missing. */
-  publications?: boolean;
+  /** For rows from the publication calendar: whether a campaign it couldn't read may be missing. */
+  mayMiss?: (data: ReplyData) => boolean;
   blocks: ReplyBlocksValue | null;
   rows: (data: ReplyData) => ReactNode[];
   empty: (data: ReplyData) => string;
@@ -196,7 +196,7 @@ function OmaBlock({ label, blocks, rows, empty, more, ready = true, publications
   const shown = rows(data);
   return <div className="rb-oma" aria-label={label}>
     {shown.length ? <ul>{shown}</ul> : <p className="rb-note">{empty(data)}</p>}
-    {publications && data.partial && <p className="rb-note">Couldn’t read the publications of every campaign, so this may miss a few.</p>}
+    {mayMiss?.(data) && <p className="rb-note">Couldn’t read the publications of every campaign, so this may miss a few.</p>}
     {more && <Link className="rb-more" href={more.href}>{more.label}<ArrowRight size={14} strokeWidth={2.6} aria-hidden="true" /></Link>}
   </div>;
 }
@@ -217,7 +217,7 @@ const nextWords: Record<NextPeriod, string> = { today: "later today", tomorrow: 
 export function WentOutBlock({ period, campaign }: { period: PastPeriod; campaign?: string }) {
   const blocks = useReplyData();
   const now = useNow();
-  return <OmaBlock label={`What went out ${pastWords[period]}`} blocks={blocks}
+  return <OmaBlock label={`What went out ${pastWords[period]}`} blocks={blocks} mayMiss={(data) => mayMiss(data, campaign)}
     ready={now !== null} rows={(data) => wentOut(data, period, new Date(now ?? 0), campaign).map((item) =>
       <PublicationRow key={item.id} item={item} line={`${item.campaignName} · ${when(item.at, now)}`}
         action={item.url ? { href: item.url, label: "See it live", external: true } : { href: approvalPath(item.campaignId, item.id), label: "Open" }} />)}
@@ -228,7 +228,7 @@ export function WentOutBlock({ period, campaign }: { period: PastPeriod; campaig
 export function ComingUpBlock({ period, campaign }: { period: NextPeriod; campaign?: string }) {
   const blocks = useReplyData();
   const now = useNow();
-  return <OmaBlock label={`What goes out ${nextWords[period]}`} blocks={blocks}
+  return <OmaBlock label={`What goes out ${nextWords[period]}`} blocks={blocks} mayMiss={(data) => mayMiss(data, campaign)}
     ready={now !== null} rows={(data) => comingUp(data, period, new Date(now ?? 0), campaign).map((item) =>
       <PublicationRow key={item.id} item={item} line={`${item.campaignName} · ${when(item.at, now)}`}
         action={{ href: approvalPath(item.campaignId, item.id), label: "Open" }} />)}
@@ -239,7 +239,7 @@ export function ComingUpBlock({ period, campaign }: { period: NextPeriod; campai
 export function WaitingBlock({ campaign }: { campaign?: string }) {
   const blocks = useReplyData();
   const now = useNow();
-  return <OmaBlock label="Waiting for your OK" blocks={blocks}
+  return <OmaBlock label="Waiting for your OK" blocks={blocks} mayMiss={(data) => mayMiss(data, campaign)}
     rows={(data) => waitingForOk(data, campaign).slice(0, 6).map((item) =>
       <PublicationRow key={item.id} item={item} line={`${item.campaignName} · ${item.at ? "goes out " + when(item.at, now) : "no time yet"}`}
         action={{ href: approvalPath(item.campaignId, item.id), label: "Review" }} />)}
@@ -256,7 +256,7 @@ const stateLabels: Record<ReplyCampaign["state"], { text: string; tone: string }
 
 export function CampaignsBlock() {
   const blocks = useReplyData();
-  return <OmaBlock label="Your campaigns" blocks={blocks} publications={false}
+  return <OmaBlock label="Your campaigns" blocks={blocks}
     rows={(data) => [...data.campaigns]
       .sort((a, b) => Number(b.state === "running") - Number(a.state === "running"))
       .map((campaign) => <li key={campaign.id} className="rb-campaign">

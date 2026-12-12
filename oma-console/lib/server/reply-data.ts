@@ -21,6 +21,7 @@ export async function readReplyData(now = Date.now()): Promise<ReplyData> {
       id: item.id, campaignId: item.campaignId, campaignName: item.campaignName, status: item.status, platform: item.platform,
       title: item.title || item.excerpt.slice(0, 120), at: item.at, url: item.url || null,
     })),
-    partial: calendar.unavailableCampaigns.length > 0 || calendar.truncated || calendar.skipped > 0,
+    unreadCampaigns: calendar.unavailableCampaigns,
+    incomplete: calendar.truncated || calendar.skipped > 0,
   };
 }

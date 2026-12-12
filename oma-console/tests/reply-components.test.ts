@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { ReplyBlocksProvider } from "../components/reply-blocks";
 import { ReplyView } from "../components/reply-view";
-import { comingUp, periodRange, waitingForOk, wentOut, type ReplyData, type ReplyPublication } from "../lib/reply-blocks";
+import { comingUp, mayMiss, periodRange, waitingForOk, wentOut, type ReplyData, type ReplyPublication } from "../lib/reply-blocks";
 import { replyLibrary } from "../lib/reply-library";
 import { splitReply } from "../lib/reply-program";
 import { chatInstructions, replyExamples } from "../lib/server/chat-instructions";
@@ -80,7 +80,8 @@ const data: ReplyData = {
     item({ id: "i", status: "pending_approval", at: at(12, 9) }),
     item({ id: "j", status: "published", at: at(9, 11), campaignId: "presentation-pulse", campaignName: "Presentation Pulse" }),
   ],
-  partial: false,
+  unreadCampaigns: ["authority"],
+  incomplete: false,
 };
 const ids = (items: ReplyPublication[]) => items.map(({ id }) => id);
 
@@ -95,6 +96,10 @@ test("The OMA blocks list the workspace's publications for the person's own days
   assert.deepEqual(ids(waitingForOk(data)), ["i", "h"], "a draft with a time comes before one without");
   const [start, end] = periodRange("yesterday", now, false);
   assert.equal(end - start, 86_400_000);
+  assert.equal(mayMiss(data), true, "a campaign couldn't be read");
+  assert.equal(mayMiss(data, "authority"), true);
+  assert.equal(mayMiss(data, "presentation-pulse"), false, "this one was read");
+  assert.equal(mayMiss({ ...data, unreadCampaigns: [], incomplete: true }, "presentation-pulse"), true);
 });
 
 test("A reply's program draws as Harbor components, and the OMA blocks wait for the workspace", () => {
