@@ -66,7 +66,7 @@ The orchestrator's record declares its review, drafted with `scripts/plays.py jo
 ```yaml
 jobs:
   - id: campaign-review
-    schedule: '23 14 * * 3'
+    schedule: '23 14 * * *'
     prompt: |-
       Run the campaign-review job for campaign seo. Read <workspace-home>/oma/campaigns/seo/config.yaml, your relevant saves notes, and the campaign-review entry under jobs in <campaign-skill-dir>/plays/seo-blog-engine/play.yaml (seo-blog-engine@1), then do the checks listed there on these verified sources: Google Search Console, Web analytics. Read new activity since your last successful checkpoint, not just access or totals, and handle at most 30 items. ...
 ```

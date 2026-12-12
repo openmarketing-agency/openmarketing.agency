@@ -33,4 +33,4 @@ Replace the channel and account with the campaign's own verified targets:
 
 ## Prompts drafted from a play
 
-`scripts/plays.py jobs <campaign-id> --play <play-id> --agent <role> --sources "LinkedIn page Acme; X @acme"` drafts prompts for one role from an explicitly selected reference. Review the verified sources and specific checks before saving. For active social channels, check new activity hourly and compare broad performance weekly.
+`scripts/plays.py jobs <campaign-id> --play <play-id> --agent <role> --sources "LinkedIn page Acme; X @acme"` drafts prompts for one role from an explicitly selected reference. Review the verified sources and specific checks before saving. For active social channels, check new activity hourly and compare broad performance weekly. The orchestrator's `campaign-review` is scheduled at least daily; when the plan ships several times a day, choose a faster schedule that fits it.

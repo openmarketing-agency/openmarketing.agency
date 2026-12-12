@@ -70,6 +70,7 @@ Unknown fields fail validation, so typos are caught. `TODO` anywhere in `play.ya
 `{id, owner, cadence, checks, max_items, schedule_note}`
 
 - `cadence` as above, `hourly` for lightweight activity checks, or `custom` with a `schedule_note` describing the schedule. Keep broader social performance reviews at weekly cadence.
+- The orchestrator's `campaign-review` keeps the board on pace, so `scripts/plays.py jobs` schedules it at least `daily` and reports a raised cadence as `play_cadence`. A faster or `custom` cadence is kept. When the plan ships several times a day, choose a faster review schedule that fits it.
 - `checks` name the activity or data to read. Write them as activity ("new comments and replies on our posts"), never as access checks.
 - `max_items` bounds each run.
 - `scripts/plays.py jobs <campaign-id> --play <play-id> --agent <role> --sources "..."` drafts native `jobs` entries for one owning agent. It doesn't save or schedule them.
