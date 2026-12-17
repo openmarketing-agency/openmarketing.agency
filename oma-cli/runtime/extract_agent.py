@@ -274,16 +274,26 @@ def publish(archive, stage, destination, target, uid, gid, digest):
                 finish(candidate)
 
 
-def main():
+def require_python():
     # The bundled parser uses no third-party code, tar extraction filters, or
     # Agent packages. On macOS use Apple's trusted CLT Python, not a Homebrew
     # interpreter (which can be writable by an unprivileged Homebrew owner).
     minimum = (3, 9) if sys.platform == "darwin" else (3, 12)
     if sys.version_info < minimum:
-        raise ValueError(f"OMA native release extraction requires host Python {minimum[0]}.{minimum[1]} or newer")
+        found = ".".join(map(str, sys.version_info[:3]))
+        sys.exit(f"OMA native release extraction requires host Python {minimum[0]}.{minimum[1]} or newer; "
+                 f"{sys.executable or 'python3'} is Python {found}.")
+
+
+def main():
+    require_python()
     os.umask(0o077)
     action, *args = sys.argv[1:]
-    if action == "bundle":
+    if action == "check":
+        # Lets the CLI fail before downloading a release this interpreter can't unpack.
+        if args:
+            raise ValueError("Invalid native release extraction operation")
+    elif action == "bundle":
         archive, directory = map(Path, args)
         unpack_bundle(archive, directory)
     elif action == "console-manifest":

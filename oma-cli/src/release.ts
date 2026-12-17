@@ -242,6 +242,8 @@ async function copyArchive(source: string, target: string) {
 }
 
 const exec = promisify(execFile);
+/** Keep in step with require_python() in runtime/extract_agent.py. */
+export const extractorPythonMinimum = (platform = process.platform) => platform === 'darwin' ? '3.9' : '3.12';
 async function runExtractor(...args: string[]) {
   const admin = process.geteuid?.() === 0;
   try {
@@ -251,8 +253,25 @@ async function runExtractor(...args: string[]) {
   } catch (error) {
     throw new Error((error as { stderr?: string }).stderr?.trim() || (process.platform === 'darwin'
       ? 'OMA native release extraction requires /usr/bin/python3 (install Xcode Command Line Tools).'
-      : 'OMA native release extraction requires host Python 3.12 or newer.'));
+      : `OMA native release extraction requires host Python ${extractorPythonMinimum()} or newer; ${admin ? '/usr/bin/python3' : 'python3 on PATH'} could not be run.`));
   }
+}
+
+function extractorPythonFix() {
+  const minimum = extractorPythonMinimum();
+  if (process.platform === 'darwin') return 'Install Xcode Command Line Tools with `xcode-select --install`.';
+  if (process.geteuid?.() === 0) {
+    return `Administrator-managed installs use /usr/bin/python3 only. Use a host whose system Python is ${minimum} or newer (for example Debian 13 or Ubuntu 24.04), or install OMA as a non-root user with a user-level Python ${minimum}.`;
+  }
+  return `OMA uses the first python3 on PATH. Install Python ${minimum} or newer for this account, for example with uv: `
+    + `\`uv python install ${minimum} && ln -sf "$(uv python find ${minimum})" ~/.local/bin/python3\`, `
+    + 'then make sure ~/.local/bin comes before /usr/bin on PATH and run the command again.';
+}
+
+/** Fails before a multi-gigabyte download or copy when the host Python can't run the release extractor. */
+export async function checkNativeExtractorHost() {
+  try { await runExtractor('check'); }
+  catch (error) { throw new Error(`${error instanceof Error ? error.message : String(error)}\n${extractorPythonFix()}`); }
 }
 
 /** `images` must be the private Docker archive from an already verified bundle. */
@@ -294,6 +313,7 @@ export async function withNativeBundle<T>(archive: string, platform: string, run
   use: (manifest: NativeManifest, files: NativeBundleFiles) => T | Promise<T>): Promise<T> {
   const selected = nativePlatform(platform);
   const checksum = bundleChecksum(archive);
+  await checkNativeExtractorHost();
   const scratch = nativeScratch(runtimeDir);
   try {
     const snapshot = join(scratch, 'bundle.tar.gz');
@@ -347,6 +367,7 @@ export async function withNativeBundleDownload<T>(version: string, platform: str
   const selected = nativePlatform(platform);
   const asset = nativeBundleAsset(version, selected);
   const url = releaseUrl('stack', version, asset, base);
+  await checkNativeExtractorHost();
   const checksum = await publishedBundleChecksum(url, asset, request);
   const scratch = nativeScratch(runtimeDir);
   try {
@@ -365,6 +386,7 @@ export async function withNativeAgentDownload<T>(manifest: NativeManifest, platf
   use: (archive: string) => T | Promise<T>, request: typeof fetch = fetch, base?: string): Promise<T> {
   if (manifest.platform !== undefined) throw new Error('Download requires a registry native release manifest.');
   const artifact = nativeAgentArtifact(manifest, nativePlatform(platform));
+  await checkNativeExtractorHost();
   const scratch = nativeScratch(runtimeDir);
   try {
     const archive = join(scratch, artifact.asset);
