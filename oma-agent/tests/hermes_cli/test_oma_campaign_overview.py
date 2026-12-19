@@ -63,6 +63,31 @@ def test_overview_shows_what_needs_the_owner_the_work_and_the_posts(campaign, ca
     assert "content" not in recent and "account" not in recent
 
 
+def test_a_pull_request_that_waits_for_approval_says_it_is_not_open_yet(campaign):
+    from pathlib import Path
+
+    from hermes_cli.oma_campaigns.waiting import PULL_REQUEST_STAGE, WAITING_STAGE
+
+    home, _ = campaign
+    change = {"kind": "pull-request", "platform": "github", "account": {"id": "acme/site"},
+              "target": {"id": "main", "url": "https://github.com/acme/site"},
+              "content": {"title": "Server-render the pricing table", "text": "Render it on the server.\n\n```diff\n- a\n+ b\n```"},
+              "scheduled_at": "2035-01-01T00:00:00Z"}
+    pull_request = publications.save_publication(home, "demo", WORKER, change)
+    post = publications.save_publication(home, "demo", WORKER, POST)
+
+    [demo] = overview(home)["campaigns"]
+    approvals = {item["id"]: item for item in demo["needs_you"]["approvals"]}
+    assert approvals[pull_request["id"]]["kind"] == "pull-request"
+    assert approvals[pull_request["id"]]["title"] == "Server-render the pricing table"
+    assert approvals[pull_request["id"]]["stage"] == PULL_REQUEST_STAGE
+    assert "no pull request exists yet" in PULL_REQUEST_STAGE
+    assert approvals[post["id"]]["stage"] == WAITING_STAGE and "title" not in approvals[post["id"]]
+    # The chat retells that stage to the owner and never calls a waiting change an open pull request.
+    soul = (Path(__file__).resolve().parents[2] / "SOUL.md").read_text(encoding="utf-8")
+    assert "its `stage` says so in plain words; never call it opened, posted or sent" in soul
+
+
 def test_overview_with_no_campaigns(bundle):
     home, _, _ = bundle
     assert overview(home)["campaigns"] == []

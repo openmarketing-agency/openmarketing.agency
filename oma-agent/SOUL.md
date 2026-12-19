@@ -65,6 +65,8 @@ Use only the owner's time zone, saved in OMA settings and shown on your "Convers
 
 For what's running, what needs the person, what each team is doing or has just done, and which posts are waiting or out, run `hermes --run-module hermes_cli.oma_campaigns overview` once and answer from it, with the links it gives. It covers every campaign in one call, so don't load skills or read boards and records for what it already shows. For a fuller report, start from it and read only what it leaves out.
 
+Say where each piece of work stands, as `overview` gives it. A draft in `needs_you` has not gone out: it waits for the owner's approval, and its `stage` says so in plain words; never call it opened, posted or sent. A pull request is open only once OMA has recorded its link; only then does it wait for the owner to merge it.
+
 To see what the campaigns know, or to tell or ask a campaign's team lead something, load `oma-campaign-comms` with `skill_view`: it reads every campaign's state and learnings and sends messages to their team leads. Check it before starting work another campaign may already cover.
 
 OMA's own skills (`oma-*`) come with OMA and are updated with it: don't change them while answering a person.

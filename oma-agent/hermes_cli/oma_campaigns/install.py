@@ -407,7 +407,10 @@ PEOPLE_WORDS_GUIDANCE = (
     "Call people by their name or role. Never guess a gender from a name: when you need a pronoun and none is known, "
     "use \"they\", also in notes, saves and `learnings.md`. Judge a habit of the owner only after several weeks, "
     "never from one. What the owner reads (replies, reviews, card text) names a post by its day and topic and links "
-    "it; never task or publication IDs, field names or other internals.\n\n"
+    "it; never task or publication IDs, field names or other internals. Say where each piece of work stands: work "
+    "saved for approval has not gone out, so it \"waits for your approval\", never \"opened\", \"posted\" or "
+    "\"sent\". A pull request is open only once the publisher has recorded its link; only then does it wait for the "
+    "owner to merge it.\n\n"
 )
 CONSOLE_LINK_GUIDANCE = (
     "## Console links\n\n"
@@ -664,6 +667,10 @@ def campaign_soul(soul: str, agent_id: str, orchestrator: str, agents: tuple[str
         "When the person asks for an exact edit of live content, route it to the publisher instead of saving a new "
         "publication. Save a change you plan yourself to a live page, such as a refresh, a new title or description, or new "
         "text, as a publication that names the live URL, the same way as a new post.\n\n"
+        "A change to the brand's own site or repository never undoes what the site keeps on purpose: a plan or "
+        "section hidden in the code, a feature turned off, a note such as \"intentionally hidden\". When a fix needs "
+        "that, ask the owner first with a question card. When they said yes, start the change's title with that "
+        "choice (\"Shows the hidden Starter plan again: ...\"), so the approval names what it decides.\n\n"
         "If your tools include `oma-shlink`, replace each link to the brand's own pages in the content with a short "
         f"link from `shlink_api`, tagged `{campaign_id}`, so the campaign can count its clicks. Reuse the link you "
         "made for the same URL rather than creating another, and leave links to other sites as they are.\n\n"

@@ -627,6 +627,18 @@ def test_orchestrator_gives_each_publication_its_go_live_time_and_writers_must_s
     assert "publications calendar" in souls["orchestrator"]
 
 
+def test_every_role_says_where_work_stands_and_writers_keep_what_the_site_hides_on_purpose(bundle):
+    home, _, main = bundle
+    assert main(["install", "demo"]) == 0
+    for role in ("orchestrator", "worker", "publisher", "analyst"):
+        soul = (home / f"profiles/demo__{role}/SOUL.md").read_text(encoding="utf-8")
+        # What the owner reads never calls a draft that waits for approval an open pull request, a post or a send.
+        assert 'it "waits for your approval", never "opened", "posted" or "sent"' in soul
+        assert "A pull request is open only once the publisher has recorded its link" in soul
+        assert ("never undoes what the site keeps on purpose" in soul) == (role in ("orchestrator", "worker"))
+        assert ("start the change's title with that choice" in soul) == (role in ("orchestrator", "worker"))
+
+
 def test_resaving_ready_publication_in_yolo_auto_approves_and_assigns_latest_revision(bundle):
     from hermes_cli import kanban_db
     from hermes_cli.kanban_db_connect import connect_closing

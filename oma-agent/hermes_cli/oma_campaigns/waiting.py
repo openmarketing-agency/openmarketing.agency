@@ -15,14 +15,20 @@ from hermes_cli.oma_campaigns.source import read_mapping
 _PAGE = 50
 # A step with no post-by time is late a day after it could start.
 STEP_GRACE = timedelta(days=1)
+# The chat retells each draft's stage to the owner, so it says in plain words that nothing has gone out yet.
+WAITING_STAGE = "Waits for the owner's approval: it has not gone out yet."
+PULL_REQUEST_STAGE = ("A change that waits for the owner's approval: OMA opens the pull request only once they approve "
+                      "it, so no pull request exists yet.")
 
 
 def _approvals(home: Path, campaign_id: str) -> list[dict]:
-    from hermes_cli.oma_campaigns.publications import list_publications
+    from hermes_cli.oma_campaigns.publications import PULL_REQUEST_KIND, list_publications
     from hermes_cli.oma_workspace.links import approval_path, link
 
     items = list_publications(home, campaign_id, limit=_PAGE)["publications"]
-    return [{"id": item["id"], "channel": item.get("channel") or item.get("platform"),
+    return [{"id": item["id"], "kind": item.get("kind"), "channel": item.get("channel") or item.get("platform"),
+             **({"title": title} if (title := str((item.get("content") or {}).get("title") or "")[:140]) else {}),
+             "stage": PULL_REQUEST_STAGE if item.get("kind") == PULL_REQUEST_KIND else WAITING_STAGE,
              "go_live": item.get("scheduled_at"), "text": str((item.get("content") or {}).get("text") or "")[:280],
              "url": link(approval_path(campaign_id, item["id"]), home)}
             for item in items if item.get("status") == "pending_approval"]
